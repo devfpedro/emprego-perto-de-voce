@@ -11,12 +11,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../../../service/api';
 
 export default function VagasScreen() {
   const router = useRouter();
   const [vagas, setVagas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saindo, setSaindo] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -39,6 +41,23 @@ export default function VagasScreen() {
       console.error('Erro ao carregar vagas:', error);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function sairDaConta() {
+    if (saindo) return;
+
+    setSaindo(true);
+    try {
+      await AsyncStorage.multiRemove([
+        '@emprego_token',
+        '@emprego_perfil',
+        '@emprego_user_data',
+      ]);
+      router.replace('/(auth)/login' as any);
+    } catch (error) {
+      console.error('Erro ao sair da conta:', error);
+      setSaindo(false);
     }
   }
 
@@ -87,9 +106,29 @@ export default function VagasScreen() {
       edges={['top']}
     >
       <View style={styles.header}>
-        <Text style={styles.title}>
-          Painel de Vagas da Empresa
-        </Text>
+        <View style={styles.headerTopRow}>
+          <Text style={styles.title}>
+            Painel de Vagas da Empresa
+          </Text>
+
+          <TouchableOpacity
+            style={styles.logoutButton}
+            onPress={sairDaConta}
+            disabled={saindo}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Sair da conta"
+          >
+            {saindo ? (
+              <ActivityIndicator size="small" color="#64748b" />
+            ) : (
+              <>
+                <Ionicons name="log-out-outline" size={18} color="#64748b" />
+                <Text style={styles.logoutButtonText}>Sair</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
 
         <TouchableOpacity
           style={styles.addButton}
@@ -220,11 +259,34 @@ const styles = StyleSheet.create({
     borderBottomColor: '#f1f5f9',
     gap: 12,
   },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   title: {
     fontSize: 20,
     fontWeight: '800',
     color: '#111827',
     flexShrink: 1,
+  },
+  logoutButton: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#ffffff',
+  },
+  logoutButtonText: {
+    color: '#64748b',
+    fontSize: 13,
+    fontWeight: '600',
   },
   addButton: {
     alignSelf: 'flex-start',
