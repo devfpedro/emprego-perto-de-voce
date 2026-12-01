@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   TouchableOpacity,
@@ -12,6 +13,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ApiService } from '../../../service/api';
 
 export default function PerfilScreen() {
   const router = useRouter();
@@ -19,7 +21,6 @@ export default function PerfilScreen() {
   const [perfil, setPerfil] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [progressoUpload, setProgressoUpload] = useState(0);
   const [erroUpload, setErroUpload] = useState('');
   const [curriculo, setCurriculo] = useState<any>(null);
 
@@ -33,6 +34,19 @@ export default function PerfilScreen() {
       const dadosSalvos = await AsyncStorage.getItem('@emprego_user_data');
 
       setPerfil(dadosSalvos ? JSON.parse(dadosSalvos) : null);
+      if (dadosSalvos) {
+        try {
+          const respostaCurriculo = await ApiService.get('/curriculos');
+          if (respostaCurriculo.data.temCurriculo) {
+            setCurriculo({
+              nome: respostaCurriculo.data.nomeArquivo,
+              data: 'Enviado recentemente',
+            });
+          }
+        } catch (erro) {
+          console.error('Erro ao consultar currículo:', erro);
+        }
+      }
     } catch {
       setPerfil(null);
     } finally {
@@ -55,47 +69,59 @@ export default function PerfilScreen() {
   }
 
   async function selecionarPdf() {
+    if (uploading) return;
+
+    let enviandoArquivo = false;
     try {
+      setErroUpload('');
       const result = await DocumentPicker.getDocumentAsync({
         type: 'application/pdf',
         copyToCacheDirectory: true,
       });
 
-      if (!result.canceled && result.assets.length > 0) {
-        const file = result.assets[0];
-
-        if (file.size && file.size > 5 * 1024 * 1024) {
-          setErroUpload('Arquivo inválido. Envie um PDF de até 5 MB.');
-          return;
-        }
-
-        setErroUpload('');
-        simularUpload(file.name);
+      if (result.canceled) {
+        setErroUpload('Seleção cancelada. Escolha um PDF para enviá-lo.');
+        return;
       }
-    } catch {
-      setErroUpload('Não foi possível selecionar o arquivo.');
-    }
-  }
 
-  function simularUpload(nomeArquivo: string) {
-    setUploading(true);
-    setProgressoUpload(10);
+      const file = result.assets?.[0];
+      if (!file?.uri || !file.name) {
+        setErroUpload('Não foi possível acessar o arquivo selecionado. Tente escolher outro PDF.');
+        return;
+      }
 
-    const interval = setInterval(() => {
-      setProgressoUpload((prev) => {
-        if (prev >= 100) {
-          clearInterval(interval);
-          setUploading(false);
-          setCurriculo({
-            nome: nomeArquivo,
-            data: 'Enviado hoje',
-          });
-          return 100;
-        }
+      if (!file.name.toLowerCase().endsWith('.pdf')) {
+        setErroUpload('Arquivo inválido. Selecione um arquivo PDF.');
+        return;
+      }
 
-        return prev + 25;
+      if (file.size != null && file.size > 5 * 1024 * 1024) {
+        setErroUpload('Arquivo inválido. Envie um PDF de até 5 MB.');
+        return;
+      }
+
+      setUploading(true);
+      enviandoArquivo = true;
+      await ApiService.uploadFile('/curriculos', file);
+      setCurriculo({
+        nome: file.name,
+        data: 'Enviado recentemente',
       });
-    }, 300);
+    } catch (erro) {
+      console.error(
+        enviandoArquivo ? 'Erro ao enviar currículo:' : 'Erro ao selecionar currículo:',
+        erro
+      );
+      setErroUpload(
+        erro instanceof Error
+          ? erro.message
+          : enviandoArquivo
+            ? 'Não foi possível enviar o currículo. Verifique a conexão e tente novamente.'
+            : 'Não foi possível abrir o seletor de arquivos.'
+      );
+    } finally {
+      setUploading(false);
+    }
   }
 
   return (
@@ -206,26 +232,11 @@ export default function PerfilScreen() {
           ) : uploading ? (
             <>
               <View style={styles.fileRow}>
-                <Ionicons
-                  name="document-text-outline"
-                  size={24}
-                  color="#6b7280"
-                />
+                <ActivityIndicator size="small" color="#0b6643" />
                 <View style={styles.fileInfo}>
                   <Text style={styles.fileName}>curriculo.pdf</Text>
-                  <Text style={styles.fileDate}>
-                    Enviando... {progressoUpload}%
-                  </Text>
+                  <Text style={styles.fileDate}>Enviando...</Text>
                 </View>
-              </View>
-
-              <View style={styles.progressBarBg}>
-                <View
-                  style={[
-                    styles.progressBarFill,
-                    { width: `${progressoUpload}%` },
-                  ]}
-                />
               </View>
             </>
           ) : (
@@ -419,16 +430,6 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 14,
     fontWeight: '700',
-  },
-  progressBarBg: {
-    height: 6,
-    backgroundColor: '#e2e8f0',
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#0b6643',
   },
 logoutContainer: {
   alignSelf: 'center',

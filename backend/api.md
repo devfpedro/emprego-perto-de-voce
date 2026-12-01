@@ -4,7 +4,7 @@ Especificação técnica das rotas REST, payloads, validações, respostas e **m
 
 ## 📄 1. Convenções Gerais
 
-- **Formato de Dados:** Todos os corpos de requisição e resposta utilizam `application/json`.
+- **Formato de Dados:** Requisições e respostas usam `application/json`, exceto upload de arquivos (`multipart/form-data`) e downloads binários.
 - **Códigos/Enums:** Valores de enums devem ser enviados e retornados estritamente em **letras minúsculas e sem acentuação**.
 - **Autenticação:** As rotas protegidas exigem o cabeçalho `Authorization: Bearer <TOKEN_JWT>`.
 - **Erros de Validação (HTTP 400):**
@@ -261,6 +261,33 @@ Retorna as candidaturas do candidato logado.
 
 ---
 
+### `GET /curriculos`
+
+Consulta se o candidato logado já possui um currículo enviado.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
+- **Respostas:**
+  - `200 OK`: `{ "temCurriculo": true, "nomeArquivo": "curriculo.pdf" }`
+  - `403 Forbidden`: `{ "erro": "Apenas candidatos podem consultar seus currículos." }`
+
+---
+
+### `POST /curriculos`
+
+Envia ou substitui o currículo PDF do candidato logado. O arquivo fica em armazenamento privado; o ID do candidato é obtido pelo token.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
+- **Content-Type:** `multipart/form-data`
+- **Campo do arquivo:** `arquivo`
+- **Validações:** PDF válido, extensão `.pdf` e tamanho máximo de 5 MiB.
+- **Respostas:**
+  - `201 Created`: `{ "mensagem": "Currículo enviado com sucesso.", "nomeArquivo": "curriculo.pdf" }`
+  - `400 Bad Request`: arquivo ausente ou PDF inválido.
+  - `403 Forbidden`: somente candidatos podem enviar currículos.
+  - `413 Payload Too Large`: arquivo acima de 5 MiB.
+
+---
+
 ### `GET /empresas`
 
 Lista as empresas cadastradas e o total de vagas abertas.
@@ -406,15 +433,29 @@ Lista todas as candidaturas recebidas nas vagas da empresa.
     [
       {
         "id": 99,
+        "vagaId": 12,
         "candidatoNome": "Juan Nicolas",
         "cargoPretendido": "Atendente de Balcão",
         "bairro": "Centro",
         "dataCandidatura": "2026-11-04T10:00:00.000Z",
         "status": "enviada",
-        "urlCurriculoPdf": null
+        "urlCurriculoPdf": "/curriculos/download/<TOKEN_TEMPORARIO>"
       }
     ]
     ```
+
+`urlCurriculoPdf` é um caminho relativo assinado com validade de 15 minutos. O app deve combiná-lo com `EXPO_PUBLIC_API_URL`; o download revalida que a empresa autenticada na listagem ainda é dona da vaga, e o arquivo não fica exposto como conteúdo estático.
+
+---
+
+### `GET /curriculos/download/<token>`
+
+Baixa o PDF de uma candidatura usando o link temporário recebido em `urlCurriculoPdf`. O token é uma autorização de curta duração; o endpoint consulta novamente a vaga e a empresa responsável antes de entregar o arquivo.
+
+- **Respostas:**
+  - `200 OK`: arquivo `application/pdf`.
+  - `401 Unauthorized`: token inválido ou expirado.
+  - `404 Not Found`: candidatura, currículo ou autorização não encontrados.
 
 ---
 

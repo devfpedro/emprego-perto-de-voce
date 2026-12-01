@@ -29,7 +29,7 @@ export default function EmpresaCandidatosScreen() {
     try {
       setLoading(true);
       const [resCandidaturas, resVagas] = await Promise.all([
-        ApiService.get('/empresas/candidaturas'),
+        ApiService.get('/empresa/candidaturas'),
         ApiService.get('/empresas/vagas'),
       ]);
       setCandidaturas(Array.isArray(resCandidaturas.data) ? resCandidaturas.data : []);
@@ -43,7 +43,7 @@ export default function EmpresaCandidatosScreen() {
 
   async function atualizarStatus(candidaturaId: number, novoStatus: string) {
     try {
-      await ApiService.patch(`/empresas/candidaturas/${candidaturaId}/status`, {
+      await ApiService.patch(`/candidaturas/${candidaturaId}/status`, {
         status: novoStatus,
       });
       setCandidaturas((prev) =>
@@ -56,8 +56,9 @@ export default function EmpresaCandidatosScreen() {
 
   function abrirCurriculo(url: string) {
     if (!url) return;
-    const formattedUrl = url.startsWith('http') ? url : `https://${url}`;
-    Linking.openURL(formattedUrl);
+    Linking.openURL(ApiService.resolveUrl(url)).catch((error) =>
+      console.error('Erro ao abrir currículo:', error)
+    );
   }
 
   const candidaturasFiltradas = candidaturas.filter((item) => {
@@ -136,12 +137,15 @@ export default function EmpresaCandidatosScreen() {
           </View>
         ) : (
           candidaturasFiltradas.map((item) => {
-            const nomeCandidato = item.candidato?.nome || item.nomeCandidato || 'Candidato';
+            const nomeCandidato = item.candidatoNome || item.candidato?.nome || item.nomeCandidato || 'Candidato';
             const iniciais = nomeCandidato.slice(0, 2).toUpperCase();
-            const tituloVaga = item.vaga?.titulo || item.tituloVaga || 'Vaga';
+            const tituloVaga = item.cargoPretendido || item.vaga?.titulo || item.tituloVaga || 'Vaga';
             const bairro = item.candidato?.bairro || item.bairro || 'Centro';
-            const dataStr = item.data || '10/11/2026';
-            const temCurriculo = Boolean(item.curriculoUrl || item.candidato?.curriculoUrl);
+            const dataStr = item.dataCandidatura
+              ? new Date(item.dataCandidatura).toLocaleDateString('pt-BR')
+              : item.data || 'Data não informada';
+            const urlCurriculo = item.urlCurriculoPdf || item.curriculoUrl || item.candidato?.curriculoUrl;
+            const temCurriculo = Boolean(urlCurriculo);
 
             return (
               <View key={item.id} style={styles.card}>
@@ -188,7 +192,7 @@ export default function EmpresaCandidatosScreen() {
                 {temCurriculo ? (
                   <TouchableOpacity
                     style={styles.pdfButton}
-                    onPress={() => abrirCurriculo(item.curriculoUrl || item.candidato?.curriculoUrl)}
+                    onPress={() => abrirCurriculo(urlCurriculo)}
                   >
                     <Text style={styles.pdfButtonText}>Ver PDF</Text>
                   </TouchableOpacity>

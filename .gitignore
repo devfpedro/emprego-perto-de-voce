@@ -32,6 +32,9 @@ __pycache__/
 *$py.class
 .pytest_cache/
 
+# Currículos enviados
+/backend/uploads/
+
 # Editor e IDEs
 /backend/.vscode/
 /backend/.idea/

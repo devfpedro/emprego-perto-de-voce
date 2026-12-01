@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from app.auth import token_requerido
 from app.db import get_db_connection
+from app.routes.curriculos import gerar_url_download_curriculo
 from app.validators import STATUS_CANDIDATURA_VALIDOS
 
 candidaturas_bp = Blueprint('candidaturas', __name__)
@@ -96,7 +97,7 @@ def listar_candidaturas_empresa():
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 query = """
-                    SELECT c.id, c.status, c.criado_em,
+                    SELECT c.id, c.vaga_id, c.status, c.criado_em,
                            cand.nome AS candidato_nome, cand.curriculo_path,
                            v.titulo AS cargo,
                            b.nome AS bairro_nome
@@ -123,12 +124,16 @@ def listar_candidaturas_empresa():
         for reg in registros:
             resultado.append({
                 "id": reg['id'],
+                "vagaId": reg['vaga_id'],
                 "candidatoNome": reg['candidato_nome'],
                 "cargoPretendido": reg['cargo'],
                 "bairro": reg['bairro_nome'],
                 "dataCandidatura": reg['criado_em'].isoformat(),
                 "status": reg['status'],
-                "urlCurriculoPdf": reg['curriculo_path']
+                "urlCurriculoPdf": (
+                    gerar_url_download_curriculo(reg['id'], usuario['id'])
+                    if reg['curriculo_path'] else None
+                )
             })
 
         return jsonify(resultado), 200
