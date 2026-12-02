@@ -7,7 +7,7 @@ REGIMES_VALIDOS = {'presencial', 'hibrido', 'remoto'}
 TURNOS_VALIDOS = {'integral', 'manha', 'tarde', 'noturno'}
 STATUS_VAGA_VALIDOS = {'aberta', 'pausada', 'encerrada', 'cancelada'}
 STATUS_CANDIDATURA_CANCELAVEIS = {
-    'enviada', 'em_analise', 'curriculo_visto', 'entrevista'
+    'enviada', 'em_analise', 'curriculo_visto', 'entrevista', 'rejeitada'
 }
 STATUS_CANDIDATURA_VALIDOS = STATUS_CANDIDATURA_CANCELAVEIS | {
     'encerrada', 'rejeitada', 'cancelada'

@@ -1,4 +1,4 @@
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from app.auth import token_requerido
 from app.db import get_db_connection
 from app.routes.curriculos import gerar_url_download_curriculo
@@ -19,13 +19,25 @@ def candidatar(vaga_id):
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT status FROM vagas WHERE id = %s;", (vaga_id,))
+                cur.execute("SELECT status FROM vagas WHERE id = %s FOR UPDATE;", (vaga_id,))
                 vaga = cur.fetchone()
                 
                 if not vaga:
                     return jsonify({'erro': 'Vaga não encontrada.'}), 404
                 if vaga['status'] != 'aberta':
                     return jsonify({'erro': 'Você já se candidatou a esta vaga ou a vaga não está aberta.'}), 409
+
+                cur.execute("""
+                    SELECT id
+                    FROM candidaturas
+                    WHERE vaga_id = %s AND candidato_id = %s
+                      AND status <> 'cancelada'
+                    ORDER BY criado_em DESC, id DESC
+                    LIMIT 1;
+                """, (vaga_id, usuario['id']))
+                candidatura_existente = cur.fetchone()
+                if candidatura_existente:
+                    return jsonify({'erro': 'Você já se candidatou a esta vaga.'}), 409
 
                 cur.execute("""
                     INSERT INTO candidaturas (vaga_id, candidato_id, status)
@@ -101,17 +113,22 @@ def minhas_candidaturas():
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT c.id, c.status, c.criado_em,
-                           v.id AS vaga_id, v.titulo,
-                           e.nome AS empresa_nome,
-                           b.nome AS bairro_nome
-                    FROM candidaturas c
-                    JOIN vagas v ON c.vaga_id = v.id
-                    JOIN empresas e ON v.empresa_id = e.usuario_id
-                    JOIN bairros b ON v.bairro_id = b.id
-                    WHERE c.candidato_id = %s
-                      AND c.status <> 'cancelada'
-                    ORDER BY c.criado_em DESC;
+                    SELECT *
+                    FROM (
+                        SELECT DISTINCT ON (c.vaga_id)
+                               c.id, c.status, c.criado_em,
+                               v.id AS vaga_id, v.titulo,
+                               e.nome AS empresa_nome,
+                               b.nome AS bairro_nome
+                        FROM candidaturas c
+                        JOIN vagas v ON c.vaga_id = v.id
+                        JOIN empresas e ON v.empresa_id = e.usuario_id
+                        JOIN bairros b ON v.bairro_id = b.id
+                        WHERE c.candidato_id = %s
+                        ORDER BY c.vaga_id, c.criado_em DESC, c.id DESC
+                    ) candidatura_atual
+                    WHERE status <> 'cancelada'
+                    ORDER BY criado_em DESC;
                 """, (usuario['id'],))
                 registros = cur.fetchall()
 
@@ -144,27 +161,56 @@ def listar_candidaturas_empresa():
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                query = """
-                    SELECT c.id, c.vaga_id, c.status, c.criado_em,
-                           cand.nome AS candidato_nome, cand.curriculo_path,
-                           v.titulo AS cargo,
-                           b.nome AS bairro_nome
-                    FROM candidaturas c
-                    JOIN candidatos cand ON c.candidato_id = cand.usuario_id
-                    JOIN vagas v ON c.vaga_id = v.id
-                    JOIN bairros b ON cand.bairro_id = b.id
-                    WHERE v.empresa_id = %s
-                """
-                params = [usuario['id']]
+                if status_filtro == 'rejeitada':
+                    query = """
+                        SELECT c.id, c.vaga_id, c.status, c.criado_em,
+                               cand.nome AS candidato_nome, cand.curriculo_path,
+                               v.titulo AS cargo,
+                               b.nome AS bairro_nome
+                        FROM candidaturas c
+                        JOIN candidatos cand ON c.candidato_id = cand.usuario_id
+                        JOIN vagas v ON c.vaga_id = v.id
+                        JOIN bairros b ON cand.bairro_id = b.id
+                        WHERE v.empresa_id = %s
+                          AND c.status = 'rejeitada'
+                    """
+                    params = [usuario['id']]
 
-                if vaga_id:
-                    query += " AND c.vaga_id = %s"
-                    params.append(vaga_id)
-                if status_filtro:
-                    query += " AND c.status = %s"
-                    params.append(status_filtro)
+                    if vaga_id:
+                        query += " AND c.vaga_id = %s"
+                        params.append(vaga_id)
 
-                query += " ORDER BY c.criado_em DESC;"
+                    query += " ORDER BY c.criado_em DESC, c.id DESC;"
+                else:
+                    query = """
+                        SELECT *
+                        FROM (
+                            SELECT DISTINCT ON (c.vaga_id, c.candidato_id)
+                                   c.id, c.vaga_id, c.status, c.criado_em,
+                                   cand.nome AS candidato_nome, cand.curriculo_path,
+                                   v.titulo AS cargo,
+                                   b.nome AS bairro_nome
+                            FROM candidaturas c
+                            JOIN candidatos cand ON c.candidato_id = cand.usuario_id
+                            JOIN vagas v ON c.vaga_id = v.id
+                            JOIN bairros b ON cand.bairro_id = b.id
+                            WHERE v.empresa_id = %s
+                            ORDER BY c.vaga_id, c.candidato_id, c.criado_em DESC, c.id DESC
+                        ) candidaturas_atuais
+                        WHERE status <> 'cancelada'
+                          AND status <> 'rejeitada'
+                    """
+                    params = [usuario['id']]
+
+                    if vaga_id:
+                        query += " AND vaga_id = %s"
+                        params.append(vaga_id)
+                    if status_filtro:
+                        query += " AND status = %s"
+                        params.append(status_filtro)
+
+                    query += " ORDER BY criado_em DESC;"
+
                 cur.execute(query, params)
                 registros = cur.fetchall()
 
@@ -186,6 +232,11 @@ def listar_candidaturas_empresa():
 
         return jsonify(resultado), 200
     except Exception:
+        current_app.logger.exception(
+            'Erro ao listar candidaturas da empresa (status=%s, vaga_id=%s)',
+            status_filtro,
+            vaga_id,
+        )
         return jsonify({'erro': 'Erro interno ao listar candidatos.'}), 500
 
 

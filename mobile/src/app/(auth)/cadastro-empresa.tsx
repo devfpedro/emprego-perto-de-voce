@@ -32,6 +32,8 @@ export default function CadastroEmpresaScreen() {
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [mostrarConfirmacaoSenha, setMostrarConfirmacaoSenha] = useState(false);
   const [telefone, setTelefone] = useState('');
   const [descricao, setDescricao] = useState('');
   const [setor, setSetor] = useState('');
@@ -234,26 +236,54 @@ export default function CadastroEmpresaScreen() {
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Senha</Text>
-            <TextInput
-              style={[styles.input, campoComErro === 'senha' && styles.inputError]}
-              placeholder="Mínimo de 8 caracteres"
-              placeholderTextColor="#9ca3af"
-              value={senha}
-              onChangeText={setSenha}
-              secureTextEntry
-            />
+            <View style={[styles.passwordInputContainer, campoComErro === 'senha' && styles.inputError]}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Mínimo de 8 caracteres"
+                placeholderTextColor="#9ca3af"
+                value={senha}
+                onChangeText={setSenha}
+                secureTextEntry={!mostrarSenha}
+              />
+              <TouchableOpacity
+                style={styles.passwordVisibilityButton}
+                onPress={() => setMostrarSenha(!mostrarSenha)}
+                accessibilityRole="button"
+                accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                <Ionicons
+                  name={mostrarSenha ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#64748b"
+                />
+              </TouchableOpacity>
+            </View>
           </View>
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Confirmação de Senha</Text>
-            <TextInput
-              style={[styles.input, campoComErro === 'confirmarSenha' && styles.inputError]}
-              placeholder="Repita a senha"
-              placeholderTextColor="#9ca3af"
-              value={confirmarSenha}
-              onChangeText={setConfirmarSenha}
-              secureTextEntry
-            />
+            <View style={[styles.passwordInputContainer, campoComErro === 'confirmarSenha' && styles.inputError]}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Repita a senha"
+                placeholderTextColor="#9ca3af"
+                value={confirmarSenha}
+                onChangeText={setConfirmarSenha}
+                secureTextEntry={!mostrarConfirmacaoSenha}
+              />
+              <TouchableOpacity
+                style={styles.passwordVisibilityButton}
+                onPress={() => setMostrarConfirmacaoSenha(!mostrarConfirmacaoSenha)}
+                accessibilityRole="button"
+                accessibilityLabel={mostrarConfirmacaoSenha ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                <Ionicons
+                  name={mostrarConfirmacaoSenha ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#64748b"
+                />
+              </TouchableOpacity>
+            </View>
           </View>
 
           <View style={styles.inputGroup}>
@@ -500,6 +530,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     fontSize: 14,
     color: '#111827',
+  },
+  passwordInputContainer: {
+    height: 48,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 12,
+    paddingRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+  },
+  passwordInput: {
+    flex: 1,
+    height: 48,
+    paddingHorizontal: 16,
+    fontSize: 14,
+    color: '#111827',
+  },
+  passwordVisibilityButton: {
+    padding: 8,
   },
   inputError: {
     borderColor: '#ef4444',

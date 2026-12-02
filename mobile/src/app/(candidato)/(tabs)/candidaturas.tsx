@@ -240,6 +240,11 @@ function formatarData(dataStr: string) {
                     <Text style={styles.cardDate}>
                       {formatarData(item.data || item.dataCandidatura)}
                     </Text>
+                    {item.status === 'rejeitada' && (
+                      <Text style={styles.rejectedMessage}>
+                        Sua candidatura foi rejeitada pela empresa.
+                      </Text>
+                    )}
                   </View>
                 </View>
 
@@ -259,7 +264,10 @@ function formatarData(dataStr: string) {
                       {badge.label}
                     </Text>
                   </View>
-                  {STATUS_ATIVOS.includes(item.status) && (
+                  {(
+                    STATUS_ATIVOS.includes(item.status) ||
+                    item.status === 'rejeitada'
+                  ) && (
                     <TouchableOpacity
                       style={styles.cancelButton}
                       onPress={() => confirmarCancelamento(item)}
@@ -416,6 +424,11 @@ const styles = StyleSheet.create({
   cardDate: {
     fontSize: 11,
     color: '#9ca3af',
+  },
+  rejectedMessage: {
+    fontSize: 11,
+    color: '#b91c1c',
+    marginTop: 2,
   },
   statusBadge: {
     paddingHorizontal: 10,

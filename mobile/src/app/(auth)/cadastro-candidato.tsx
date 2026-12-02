@@ -48,6 +48,8 @@ export default function CadastroCandidatoScreen() {
   const [areaInteresse, setAreaInteresse] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [mostrarConfirmacaoSenha, setMostrarConfirmacaoSenha] = useState(false);
 
   const [localidades, setLocalidades] = useState<Cidade[]>([]);
   const [cidadeId, setCidadeId] = useState<number | null>(null);
@@ -390,14 +392,28 @@ export default function CadastroCandidatoScreen() {
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Senha</Text>
-            <TextInput
-              style={[styles.input, erroSenha && styles.inputError]}
-              placeholder="Mínimo de 8 caracteres"
-              placeholderTextColor="#9ca3af"
-              secureTextEntry
-              value={senha}
-              onChangeText={setSenha}
-            />
+            <View style={[styles.passwordInputContainer, erroSenha && styles.inputError]}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Mínimo de 8 caracteres"
+                placeholderTextColor="#9ca3af"
+                secureTextEntry={!mostrarSenha}
+                value={senha}
+                onChangeText={setSenha}
+              />
+              <TouchableOpacity
+                style={styles.passwordVisibilityButton}
+                onPress={() => setMostrarSenha(!mostrarSenha)}
+                accessibilityRole="button"
+                accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                <Ionicons
+                  name={mostrarSenha ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#64748b"
+                />
+              </TouchableOpacity>
+            </View>
             {erroSenha && (
               <Text style={styles.errorText}>
                 A senha deve ter no mínimo 8 caracteres.
@@ -407,14 +423,28 @@ export default function CadastroCandidatoScreen() {
 
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Confirmação de senha</Text>
-            <TextInput
-              style={[styles.input, erroConfirmacao && styles.inputError]}
-              placeholder="Repita a senha"
-              placeholderTextColor="#9ca3af"
-              secureTextEntry
-              value={confirmarSenha}
-              onChangeText={setConfirmarSenha}
-            />
+            <View style={[styles.passwordInputContainer, erroConfirmacao && styles.inputError]}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Repita a senha"
+                placeholderTextColor="#9ca3af"
+                secureTextEntry={!mostrarConfirmacaoSenha}
+                value={confirmarSenha}
+                onChangeText={setConfirmarSenha}
+              />
+              <TouchableOpacity
+                style={styles.passwordVisibilityButton}
+                onPress={() => setMostrarConfirmacaoSenha(!mostrarConfirmacaoSenha)}
+                accessibilityRole="button"
+                accessibilityLabel={mostrarConfirmacaoSenha ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                <Ionicons
+                  name={mostrarConfirmacaoSenha ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#64748b"
+                />
+              </TouchableOpacity>
+            </View>
             {erroConfirmacao && (
               <Text style={styles.errorText}>
                 As senhas não coincidem.
@@ -585,6 +615,26 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#111827',
     backgroundColor: '#ffffff',
+  },
+  passwordInputContainer: {
+    height: 48,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 12,
+    paddingRight: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+  },
+  passwordInput: {
+    flex: 1,
+    height: 48,
+    paddingHorizontal: 16,
+    fontSize: 14,
+    color: '#111827',
+  },
+  passwordVisibilityButton: {
+    padding: 8,
   },
   select: {
     height: 48,

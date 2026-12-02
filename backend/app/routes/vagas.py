@@ -128,10 +128,11 @@ def detalhar_vaga(vaga_id):
                     cur.execute("""
                         SELECT id, status FROM candidaturas 
                         WHERE vaga_id = %s AND candidato_id = %s
-                          AND status <> 'cancelada';
+                        ORDER BY criado_em DESC, id DESC
+                        LIMIT 1;
                     """, (vaga_id, request.usuario_logado['id']))
                     cand = cur.fetchone()
-                    if cand:
+                    if cand and cand['status'] != 'cancelada':
                         minha_candidatura = {"id": cand['id'], "status": cand['status']}
 
         return jsonify({

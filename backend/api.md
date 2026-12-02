@@ -286,7 +286,7 @@ Inscreve o candidato logado na vaga.
 
 ### `GET /candidaturas/minhas`
 
-Retorna as candidaturas do candidato logado.
+Retorna a candidatura mais recente do candidato para cada vaga. Candidaturas canceladas não aparecem; as rejeitadas continuam visíveis para o candidato com o status correspondente.
 
 - **Tela Utilizadora:** `Candidato / MinhasCandidaturas`
 - **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
@@ -309,7 +309,7 @@ Retorna as candidaturas do candidato logado.
 
 ### `POST /candidaturas/:id/cancelar`
 
-Cancela uma candidatura ativa do candidato autenticado. Ela deixa de aparecer na lista do candidato, mas permanece no histórico; depois do cancelamento, o candidato pode se candidatar novamente à mesma vaga.
+Cancela uma candidatura ativa ou rejeitada do candidato autenticado. Ela deixa de aparecer na lista do candidato, mas permanece no histórico; depois do cancelamento, o candidato pode se candidatar novamente à mesma vaga.
 
 - **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
 - **Respostas:**
@@ -481,7 +481,7 @@ Retorna métricas do painel e as vagas da empresa logada.
 
 ### `GET /empresa/candidaturas`
 
-Lista todas as candidaturas recebidas nas vagas da empresa.
+Na lista normal, retorna no máximo uma candidatura ativa por candidato e vaga, considerando o registro mais recente; canceladas e rejeitadas ficam ocultas. Com `status=rejeitada`, retorna o histórico de todas as candidaturas rejeitadas da empresa, sem deduplicar candidatos. Use `vagaId` junto de `status=rejeitada` para consultar os rejeitados de uma vaga específica.
 
 - **Tela Utilizadora:** `Empresa / Candidatos` (Aba Candidatos)
 - **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil empresa)*
