@@ -12,7 +12,7 @@ from app.validators import (
     PERFIS_VALIDOS,
     AREAS_VALIDAS
 )
-from app.auth import gerar_token
+from app.auth import gerar_token, token_requerido
 from app.db import get_db_connection
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
@@ -215,3 +215,40 @@ def login():
 
     except Exception:
         return jsonify({'erro': 'Erro interno ao realizar login.'}), 500
+
+
+@auth_bp.route('/perfil', methods=['GET'])
+@token_requerido
+def consultar_perfil():
+    usuario = request.usuario_logado
+    if usuario.get('perfil') != 'candidato':
+        return jsonify({'erro': 'Apenas candidatos podem consultar este perfil.'}), 403
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT u.id, u.email, u.telefone, c.nome, c.area_interesse,
+                           cidades.nome AS cidade, bairros.nome AS bairro
+                    FROM usuarios u
+                    JOIN candidatos c ON c.usuario_id = u.id
+                    JOIN bairros ON bairros.id = c.bairro_id
+                    JOIN cidades ON cidades.id = bairros.cidade_id
+                    WHERE u.id = %s;
+                """, (usuario['id'],))
+                perfil = cur.fetchone()
+
+        if not perfil:
+            return jsonify({'erro': 'Candidato não encontrado.'}), 404
+
+        return jsonify({
+            'id': perfil['id'],
+            'nome': perfil['nome'],
+            'email': perfil['email'],
+            'telefone': perfil['telefone'],
+            'areaInteresse': perfil['area_interesse'],
+            'cidade': perfil['cidade'],
+            'bairro': perfil['bairro'],
+        }), 200
+    except Exception:
+        return jsonify({'erro': 'Erro interno ao consultar perfil.'}), 500

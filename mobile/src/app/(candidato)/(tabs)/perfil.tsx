@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   View,
@@ -9,7 +9,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -24,35 +24,61 @@ export default function PerfilScreen() {
   const [erroUpload, setErroUpload] = useState('');
   const [curriculo, setCurriculo] = useState<any>(null);
 
-  useEffect(() => {
-    carregarPerfilLocal();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let telaAtiva = true;
 
-  async function carregarPerfilLocal() {
-    try {
-      setLoading(true);
-      const dadosSalvos = await AsyncStorage.getItem('@emprego_user_data');
+      async function carregarPerfil() {
+        setLoading(true);
 
-      setPerfil(dadosSalvos ? JSON.parse(dadosSalvos) : null);
-      if (dadosSalvos) {
+        try {
+          const dadosSalvos = await AsyncStorage.getItem('@emprego_user_data');
+          if (telaAtiva) {
+            setPerfil(dadosSalvos ? JSON.parse(dadosSalvos) : null);
+          }
+        } catch {
+          if (telaAtiva) setPerfil(null);
+        }
+
+        try {
+          const respostaPerfil = await ApiService.get('/auth/perfil');
+          if (telaAtiva) {
+            setPerfil(respostaPerfil.data);
+            await AsyncStorage.setItem(
+              '@emprego_user_data',
+              JSON.stringify(respostaPerfil.data),
+            );
+          }
+        } catch (erro) {
+          console.error('Erro ao atualizar perfil:', erro);
+        }
+
         try {
           const respostaCurriculo = await ApiService.get('/curriculos');
-          if (respostaCurriculo.data.temCurriculo) {
-            setCurriculo({
-              nome: respostaCurriculo.data.nomeArquivo,
-              data: 'Enviado recentemente',
-            });
+          if (telaAtiva) {
+            setCurriculo(
+              respostaCurriculo.data.temCurriculo
+                ? {
+                    nome: respostaCurriculo.data.nomeArquivo,
+                    data: 'Enviado recentemente',
+                  }
+                : null,
+            );
           }
         } catch (erro) {
           console.error('Erro ao consultar currículo:', erro);
+        } finally {
+          if (telaAtiva) setLoading(false);
         }
       }
-    } catch {
-      setPerfil(null);
-    } finally {
-      setLoading(false);
-    }
-  }
+
+      void carregarPerfil();
+
+      return () => {
+        telaAtiva = false;
+      };
+    }, []),
+  );
 
   async function sair() {
     try {

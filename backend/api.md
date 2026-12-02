@@ -136,6 +136,31 @@ Autentica o usuário e retorna o token JWT.
 
 ---
 
+### `GET /auth/perfil`
+
+Retorna os dados atuais do candidato autenticado, incluindo telefone, área de interesse e região cadastrada.
+
+- **Tela Utilizadora:** `Candidato / Perfil`
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>`
+- **Respostas:**
+  - `200 OK`:
+    ```json
+    {
+      "id": 1,
+      "nome": "Juan Nicolas",
+      "email": "juan@exemplo.com",
+      "telefone": "83988880000",
+      "areaInteresse": "comercio",
+      "cidade": "Guarabira",
+      "bairro": "Centro"
+    }
+    ```
+  - `401 Unauthorized`: token ausente, inválido ou expirado.
+  - `403 Forbidden`: o usuário autenticado não é candidato.
+  - `404 Not Found`: candidato não encontrado.
+
+---
+
 ### `GET /localidades`
 
 Retorna as cidades e seus respectivos bairros com coordenadas geográficas.
