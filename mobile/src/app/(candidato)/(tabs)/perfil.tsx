@@ -431,15 +431,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-logoutContainer: {
-  alignSelf: 'center',
-  marginTop: 180,
-  padding: 4,
-  borderRadius: 12,
-},
-logoutText: {
-  color: '#ff0000',
-  fontSize: 16,
-  fontWeight: '700',
-},
+  logoutContainer: {
+    backgroundColor: '#b91c1c',
+    height: 48,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 24,
+  },
+  logoutText: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '700',
+  },
 });

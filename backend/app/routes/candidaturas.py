@@ -2,7 +2,10 @@ from flask import Blueprint, request, jsonify
 from app.auth import token_requerido
 from app.db import get_db_connection
 from app.routes.curriculos import gerar_url_download_curriculo
-from app.validators import STATUS_CANDIDATURA_VALIDOS
+from app.validators import (
+    STATUS_CANDIDATURA_CANCELAVEIS,
+    STATUS_CANDIDATURA_EMPRESA_VALIDOS,
+)
 
 candidaturas_bp = Blueprint('candidaturas', __name__)
 
@@ -43,6 +46,50 @@ def candidatar(vaga_id):
         return jsonify({'erro': 'Erro interno ao registrar candidatura.'}), 500
 
 
+@candidaturas_bp.route('/candidaturas/<int:candidatura_id>/cancelar', methods=['POST'])
+@token_requerido
+def cancelar_candidatura(candidatura_id):
+    usuario = request.usuario_logado
+    if usuario['perfil'] != 'candidato':
+        return jsonify({'erro': 'Apenas candidatos podem cancelar candidaturas.'}), 403
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                status_cancelaveis = tuple(STATUS_CANDIDATURA_CANCELAVEIS)
+                marcadores = ', '.join(['%s'] * len(status_cancelaveis))
+                cur.execute(f"""
+                    UPDATE candidaturas
+                    SET status = 'cancelada', atualizado_em = CURRENT_TIMESTAMP
+                    WHERE id = %s AND candidato_id = %s
+                      AND status IN ({marcadores})
+                    RETURNING id;
+                """, (candidatura_id, usuario['id'], *status_cancelaveis))
+                candidatura = cur.fetchone()
+
+                if not candidatura:
+                    cur.execute("""
+                        SELECT status
+                        FROM candidaturas
+                        WHERE id = %s AND candidato_id = %s;
+                    """, (candidatura_id, usuario['id']))
+                    existente = cur.fetchone()
+
+                    if not existente:
+                        return jsonify({'erro': 'Candidatura não encontrada.'}), 404
+                    return jsonify({'erro': 'Esta candidatura não pode mais ser cancelada.'}), 409
+
+                conn.commit()
+
+        return jsonify({
+            'id': candidatura_id,
+            'status': 'cancelada',
+            'mensagem': 'Candidatura cancelada com sucesso.'
+        }), 200
+    except Exception:
+        return jsonify({'erro': 'Erro interno ao cancelar candidatura.'}), 500
+
+
 @candidaturas_bp.route('/candidaturas/minhas', methods=['GET'])
 @token_requerido
 def minhas_candidaturas():
@@ -63,6 +110,7 @@ def minhas_candidaturas():
                     JOIN empresas e ON v.empresa_id = e.usuario_id
                     JOIN bairros b ON v.bairro_id = b.id
                     WHERE c.candidato_id = %s
+                      AND c.status <> 'cancelada'
                     ORDER BY c.criado_em DESC;
                 """, (usuario['id'],))
                 registros = cur.fetchall()
@@ -151,17 +199,18 @@ def alterar_status_candidatura(candidatura_id):
     data = request.get_json() or {}
     novo_status = str(data.get('status', '')).lower()
 
-    if novo_status not in STATUS_CANDIDATURA_VALIDOS:
+    if novo_status not in STATUS_CANDIDATURA_EMPRESA_VALIDOS:
         return jsonify({'erro': 'Status inválido fornecido.'}), 400
 
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT v.empresa_id 
+                    SELECT v.empresa_id, c.status
                     FROM candidaturas c
                     JOIN vagas v ON c.vaga_id = v.id
-                    WHERE c.id = %s;
+                    WHERE c.id = %s
+                    FOR UPDATE;
                 """, (candidatura_id,))
                 vinculo = cur.fetchone()
 
@@ -169,6 +218,8 @@ def alterar_status_candidatura(candidatura_id):
                     return jsonify({'erro': 'Candidatura não encontrada.'}), 404
                 if vinculo['empresa_id'] != usuario['id']:
                     return jsonify({'erro': 'Sua empresa não possui permissão para alterar esta candidatura.'}), 403
+                if vinculo['status'] == 'cancelada':
+                    return jsonify({'erro': 'Esta candidatura foi cancelada pelo candidato e não pode ser reaberta.'}), 409
 
                 cur.execute("""
                     UPDATE candidaturas 

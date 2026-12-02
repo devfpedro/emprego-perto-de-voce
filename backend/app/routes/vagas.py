@@ -127,7 +127,8 @@ def detalhar_vaga(vaga_id):
                 if request.usuario_logado and request.usuario_logado.get('perfil') == 'candidato':
                     cur.execute("""
                         SELECT id, status FROM candidaturas 
-                        WHERE vaga_id = %s AND candidato_id = %s;
+                        WHERE vaga_id = %s AND candidato_id = %s
+                          AND status <> 'cancelada';
                     """, (vaga_id, request.usuario_logado['id']))
                     cand = cur.fetchone()
                     if cand:

@@ -16,6 +16,7 @@ Este diretório contém os arquivos responsáveis pela criação, configuração
 | `schema.sql` | Criação das tabelas, relacionamentos, restrições, funções, triggers e índices. |
 | `seed.sql` | Inserção de dados fictícios para demonstração e testes. |
 | `reset.sql` | Limpeza dos dados e reinicialização dos identificadores. |
+| `migrations/` | Atualizações do schema para bancos já inicializados. |
 | `docker-compose.yml` | Configuração do ambiente PostgreSQL com PostGIS. |
 | `DER.md` | Documentação do diagrama entidade-relacionamento. |
 
@@ -101,6 +102,15 @@ sudo docker exec -it emprego-perto-db psql -U emprego_user -d emprego_perto_de_v
 ```
 
 **Importante:** os scripts de inicialização são executados somente quando o volume do banco é criado pela primeira vez. Nas inicializações seguintes, os dados existentes são preservados.
+
+### Aplicar atualizações do schema
+
+Para atualizar um banco já existente sem apagar os dados, execute as migrações correspondentes manualmente e na ordem. A primeira permite o status `cancelada`; a segunda libera uma nova candidatura depois do cancelamento, mantendo o registro cancelado no histórico:
+
+```bash
+sudo docker exec -i emprego-perto-db psql -U emprego_user -d emprego_perto_de_voce -v ON_ERROR_STOP=1 < database/migrations/001_candidaturas_cancelada.sql
+sudo docker exec -i emprego-perto-db psql -U emprego_user -d emprego_perto_de_voce -v ON_ERROR_STOP=1 < database/migrations/002_reaplicar_candidaturas.sql
+```
 
 ### 3. Recriar o banco do zero
 

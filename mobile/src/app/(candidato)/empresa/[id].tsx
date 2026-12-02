@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,10 @@ import {
   StyleSheet,
   SafeAreaView,
   ActivityIndicator,
+  Alert,
+  Platform,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { ApiService } from '../../../service/api';
 
@@ -19,39 +21,102 @@ export default function DetalhesVagaScreen() {
   const [vaga, setVaga] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [enviando, setEnviando] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
   const [candidatado, setCandidatado] = useState(false);
 
-  useEffect(() => {
-    if (id) {
-      carregarDetalhesVaga();
-    }
-  }, [id]);
-
-  async function carregarDetalhesVaga() {
+  const carregarDetalhesVaga = useCallback(async () => {
     try {
       setLoading(true);
+      setCandidatado(false);
       const response = await ApiService.get(`/vagas/${id}`);
       setVaga(response.data);
-      if (response.data?.candidatado || response.data?.minhaCandidatura) {
-        setCandidatado(true);
-      }
+      const minhaCandidatura = response.data?.minhaCandidatura;
+      setCandidatado(Boolean(minhaCandidatura && minhaCandidatura.status !== 'cancelada'));
     } catch (error) {
       console.error(error);
     } finally {
       setLoading(false);
     }
-  }
+  }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (id) {
+        void carregarDetalhesVaga();
+      }
+    }, [carregarDetalhesVaga, id]),
+  );
 
   async function handleCandidatar() {
     try {
       setEnviando(true);
-      await ApiService.post(`/vagas/${id}/candidaturas`, {});
+      const response = await ApiService.post(`/vagas/${id}/candidaturas`, {});
+      setVaga((atual: any) => atual ? {
+        ...atual,
+        minhaCandidatura: { id: response.data.id, status: response.data.status },
+      } : atual);
       setCandidatado(true);
     } catch (error) {
       console.error(error);
     } finally {
       setEnviando(false);
     }
+  }
+
+  function exibirAlerta(titulo: string, mensagem: string) {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined') {
+        window.alert(`${titulo}\n\n${mensagem}`);
+      }
+      return;
+    }
+
+    Alert.alert(titulo, mensagem);
+  }
+
+  async function cancelarCandidatura() {
+    const candidaturaId = vaga?.minhaCandidatura?.id;
+    if (!candidaturaId || cancelando) return;
+
+    try {
+      setCancelando(true);
+      await ApiService.post(`/candidaturas/${candidaturaId}/cancelar`, {});
+      setVaga((atual: any) => atual ? { ...atual, minhaCandidatura: null } : atual);
+      setCandidatado(false);
+      exibirAlerta('Candidatura cancelada', 'Sua candidatura foi cancelada.');
+    } catch (error) {
+      exibirAlerta(
+        'Não foi possível cancelar',
+        error instanceof Error ? error.message : 'Tente novamente mais tarde.',
+      );
+    } finally {
+      setCancelando(false);
+    }
+  }
+
+  function confirmarCancelamento() {
+    const mensagem = `Tem certeza de que deseja cancelar sua candidatura para ${vaga?.titulo || 'esta vaga'}? Esta ação não pode ser desfeita.`;
+
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(mensagem)) {
+        void cancelarCandidatura();
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Cancelar candidatura',
+      mensagem,
+      [
+        { text: 'Manter candidatura', style: 'cancel' },
+        {
+          text: 'Cancelar candidatura',
+          style: 'destructive',
+          onPress: () => { void cancelarCandidatura(); },
+        },
+      ],
+      { cancelable: true },
+    );
   }
 
   const nomeBairro = typeof vaga?.bairro === 'object' ? vaga?.bairro?.nome : vaga?.bairro;
@@ -139,8 +204,15 @@ export default function DetalhesVagaScreen() {
               <View style={styles.statusBadgeEnviada}>
                 <Text style={styles.statusBadgeText}>Enviada</Text>
               </View>
-              <TouchableOpacity style={styles.enviadaButton} disabled>
-                <Text style={styles.enviadaButtonText}>Candidatura Enviada</Text>
+              <TouchableOpacity
+                style={styles.cancelButton}
+                onPress={confirmarCancelamento}
+                disabled={cancelando}
+                accessibilityRole="button"
+              >
+                <Text style={styles.cancelButtonText}>
+                  {cancelando ? 'Cancelando...' : 'Cancelar candidatura'}
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity 
                 style={styles.minhasCandidaturasButton}
@@ -330,16 +402,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#0b6643',
   },
-  enviadaButton: {
-    backgroundColor: '#f1f5f9',
+  cancelButton: {
+    backgroundColor: '#fef2f2',
     height: 48,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 8,
   },
-  enviadaButtonText: {
-    color: '#64748b',
+  cancelButtonText: {
+    color: '#b91c1c',
     fontSize: 15,
     fontWeight: '700',
   },

@@ -28,7 +28,7 @@ Especificação técnica das rotas REST, payloads, validações, respostas e **m
 | **Regime de Trabalho** | `presencial`, `hibrido`, `remoto` |
 | **Turno de Trabalho** | `integral`, `manha`, `tarde`, `noturno` |
 | **Status da Vaga** | `aberta`, `pausada`, `encerrada`, `cancelada` |
-| **Status da Candidatura** | `enviada`, `em_analise`, `curriculo_visto`, `entrevista`, `encerrada`, `rejeitada` |
+| **Status da Candidatura** | `enviada`, `em_analise`, `curriculo_visto`, `entrevista`, `encerrada`, `rejeitada`, `cancelada` |
 
 ---
 
@@ -258,6 +258,19 @@ Retorna as candidaturas do candidato logado.
       }
     ]
     ```
+
+---
+
+### `POST /candidaturas/:id/cancelar`
+
+Cancela uma candidatura ativa do candidato autenticado. Ela deixa de aparecer na lista do candidato, mas permanece no histórico; depois do cancelamento, o candidato pode se candidatar novamente à mesma vaga.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
+- **Respostas:**
+  - `200 OK`: `{ "id": 99, "status": "cancelada", "mensagem": "Candidatura cancelada com sucesso." }`
+  - `403 Forbidden`: somente candidatos podem cancelar candidaturas.
+  - `404 Not Found`: candidatura não encontrada para o candidato autenticado.
+  - `409 Conflict`: candidatura já está em estado final.
 
 ---
 

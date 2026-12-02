@@ -6,17 +6,32 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
+  Alert,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { ApiService } from '../../../service/api';
 
 const ABAS = ['Todas', 'Em andamento', 'Encerradas'];
+const STATUS_ATIVOS = ['enviada', 'em_analise', 'curriculo_visto', 'entrevista'];
 
 export default function MinhasCandidaturasScreen() {
   const [candidaturas, setCandidaturas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [abaAtiva, setAbaAtiva] = useState('Todas');
+  const [cancelandoId, setCancelandoId] = useState<number | null>(null);
+
+  function exibirAlerta(titulo: string, mensagem: string) {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined') {
+        window.alert(`${titulo}\n\n${mensagem}`);
+      }
+      return;
+    }
+
+    Alert.alert(titulo, mensagem);
+  }
 
   useFocusEffect(useCallback(() => {
       carregarCandidaturas();
@@ -36,13 +51,12 @@ export default function MinhasCandidaturasScreen() {
   }
 
   const candidaturasFiltradas = candidaturas.filter((item) => {
+    if (item.status === 'cancelada') {
+      return false;
+    }
+
     if (abaAtiva === 'Em andamento') {
-      return [
-        'enviada',
-        'em_analise',
-        'curriculo_visto',
-        'entrevista',
-      ].includes(item.status);
+      return STATUS_ATIVOS.includes(item.status);
     }
 
     if (abaAtiva === 'Encerradas') {
@@ -64,9 +78,55 @@ export default function MinhasCandidaturasScreen() {
         return { label: 'Entrevista', bg: '#ede9fe', color: '#6d28d9' };
       case 'rejeitada':
         return { label: 'Rejeitada', bg: '#fee2e2', color: '#b91c1c' };
+      case 'cancelada':
+        return { label: 'Cancelada', bg: '#f1f5f9', color: '#64748b' };
       default:
         return { label: 'Encerrada', bg: '#f1f5f9', color: '#64748b' };
     }
+  }
+
+  async function cancelarCandidatura(candidaturaId: number) {
+    if (cancelandoId !== null) return;
+
+    try {
+      setCancelandoId(candidaturaId);
+      await ApiService.post(`/candidaturas/${candidaturaId}/cancelar`, {});
+      setCandidaturas((atuais) => atuais.filter((item) => item.id !== candidaturaId));
+      exibirAlerta('Candidatura cancelada', 'Sua candidatura foi cancelada.');
+    } catch (error) {
+      exibirAlerta(
+        'Não foi possível cancelar',
+        error instanceof Error ? error.message : 'Tente novamente mais tarde.',
+      );
+    } finally {
+      setCancelandoId(null);
+    }
+  }
+
+  function confirmarCancelamento(item: any) {
+    const tituloVaga = item.vaga?.titulo || item.cargoPretendido || 'esta vaga';
+    const mensagem = `Tem certeza de que deseja cancelar sua candidatura para ${tituloVaga}? Esta ação não pode ser desfeita.`;
+
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(mensagem)) {
+        void cancelarCandidatura(item.id);
+      }
+      return;
+    }
+
+    Alert.alert(
+      'Cancelar candidatura',
+      mensagem,
+      [
+        { text: 'Manter candidatura', style: 'cancel' },
+        {
+          text: 'Cancelar candidatura',
+          style: 'destructive',
+          onPress: () => { void cancelarCandidatura(item.id); },
+        },
+      ],
+      { cancelable: true },
+    );
   }
 
 // D14: interpreta datas sem horário no fuso local para evitar exibir o dia anterior.
@@ -183,20 +243,35 @@ function formatarData(dataStr: string) {
                   </View>
                 </View>
 
-                <View
-                  style={[
-                    styles.statusBadge,
-                    { backgroundColor: badge.bg },
-                  ]}
-                >
-                  <Text
+                <View style={styles.cardActions}>
+                  <View
                     style={[
-                      styles.statusBadgeText,
-                      { color: badge.color },
+                      styles.statusBadge,
+                      { backgroundColor: badge.bg },
                     ]}
                   >
-                    {badge.label}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.statusBadgeText,
+                        { color: badge.color },
+                      ]}
+                    >
+                      {badge.label}
+                    </Text>
+                  </View>
+                  {STATUS_ATIVOS.includes(item.status) && (
+                    <TouchableOpacity
+                      style={styles.cancelButton}
+                      onPress={() => confirmarCancelamento(item)}
+                      disabled={cancelandoId !== null}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Cancelar candidatura para ${tituloVaga}`}
+                    >
+                      <Text style={styles.cancelButtonText}>
+                        {cancelandoId === item.id ? 'Cancelando...' : 'Cancelar'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               </View>
             );
@@ -349,6 +424,21 @@ const styles = StyleSheet.create({
   },
   statusBadgeText: {
     fontSize: 11,
+    fontWeight: '600',
+  },
+  cardActions: {
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  cancelButton: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#fff1f2',
+  },
+  cancelButtonText: {
+    color: '#be123c',
+    fontSize: 12,
     fontWeight: '600',
   },
 });
