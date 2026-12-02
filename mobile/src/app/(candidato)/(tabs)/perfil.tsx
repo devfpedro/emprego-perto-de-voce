@@ -4,8 +4,10 @@ import {
   ActivityIndicator,
   View,
   Text,
+  TextInput,
   TouchableOpacity,
   ScrollView,
+  Modal,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,6 +17,40 @@ import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../../../service/api';
 
+const AREAS = [
+  { label: 'Alimentação', value: 'alimentacao' },
+  { label: 'Comércio', value: 'comercio' },
+  { label: 'Saúde', value: 'saude' },
+  { label: 'Serviços Gerais', value: 'servicos_gerais' },
+  { label: 'Educação', value: 'educacao' },
+];
+
+type Bairro = { id: number; nome: string };
+type Cidade = { id: number; nome: string; bairros: Bairro[] };
+type TipoSelecao = 'area' | 'cidade' | 'bairro';
+type DadosEdicao = {
+  nome: string;
+  email: string;
+  telefone: string;
+  areaInteresse: string;
+  cidadeId: number | null;
+  bairroId: number | null;
+};
+
+function formatarTelefone(telefone: string | number | null | undefined) {
+  const numeros = String(telefone || '').replace(/\D/g, '').slice(0, 11);
+  if (!numeros) return '';
+  if (numeros.length <= 2) return `(${numeros}`;
+
+  const ddd = numeros.slice(0, 2);
+  const restante = numeros.slice(2);
+  const tamanhoLocal = numeros.length === 11 ? 5 : 4;
+  const parteInicial = restante.slice(0, tamanhoLocal);
+  const parteFinal = restante.slice(tamanhoLocal);
+
+  return `(${ddd}) ${parteInicial}${parteFinal ? `-${parteFinal}` : ''}`;
+}
+
 export default function PerfilScreen() {
   const router = useRouter();
 
@@ -23,6 +59,13 @@ export default function PerfilScreen() {
   const [uploading, setUploading] = useState(false);
   const [erroUpload, setErroUpload] = useState('');
   const [curriculo, setCurriculo] = useState<any>(null);
+  const [localidades, setLocalidades] = useState<Cidade[]>([]);
+  const [editando, setEditando] = useState(false);
+  const [salvandoPerfil, setSalvandoPerfil] = useState(false);
+  const [erroPerfil, setErroPerfil] = useState('');
+  const [mensagemPerfil, setMensagemPerfil] = useState('');
+  const [rascunho, setRascunho] = useState<DadosEdicao | null>(null);
+  const [tipoSelecao, setTipoSelecao] = useState<TipoSelecao | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -54,6 +97,15 @@ export default function PerfilScreen() {
         }
 
         try {
+          const respostaLocalidades = await ApiService.get('/localidades');
+          if (telaAtiva && Array.isArray(respostaLocalidades.data)) {
+            setLocalidades(respostaLocalidades.data);
+          }
+        } catch (erro) {
+          console.error('Erro ao consultar localidades:', erro);
+        }
+
+        try {
           const respostaCurriculo = await ApiService.get('/curriculos');
           if (telaAtiva) {
             setCurriculo(
@@ -79,6 +131,108 @@ export default function PerfilScreen() {
       };
     }, []),
   );
+
+  const cidadeAtual = localidades.find((cidade) => cidade.id === rascunho?.cidadeId);
+  const bairrosDisponiveis = cidadeAtual?.bairros ?? [];
+  const opcoesSelecao = tipoSelecao === 'area'
+    ? AREAS
+    : tipoSelecao === 'cidade'
+      ? localidades.map((cidade) => ({ label: cidade.nome, value: cidade.id }))
+      : tipoSelecao === 'bairro'
+        ? bairrosDisponiveis.map((bairro) => ({ label: bairro.nome, value: bairro.id }))
+        : [];
+
+  function iniciarEdicao() {
+    if (!perfil) return;
+    const cidadeSalva = localidades.find((cidade) =>
+      cidade.id === perfil.cidadeId || cidade.nome === perfil.cidade,
+    );
+    const bairroSalvo = cidadeSalva?.bairros.find((bairro) =>
+      bairro.id === perfil.bairroId || bairro.nome === perfil.bairro,
+    );
+
+    setRascunho({
+      nome: perfil.nome || '',
+      email: perfil.email || '',
+      telefone: formatarTelefone(perfil.telefone),
+      areaInteresse: perfil.areaInteresse || '',
+      cidadeId: cidadeSalva?.id ?? (Number(perfil.cidadeId) || null),
+      bairroId: bairroSalvo?.id ?? (Number(perfil.bairroId) || null),
+    });
+    setErroPerfil('');
+    setMensagemPerfil('');
+    setEditando(true);
+  }
+
+  function selecionarOpcao(valor: string | number) {
+    if (!rascunho || !tipoSelecao) return;
+
+    if (tipoSelecao === 'area') {
+      setRascunho({ ...rascunho, areaInteresse: String(valor) });
+    } else if (tipoSelecao === 'cidade') {
+      const cidade = localidades.find((item) => item.id === valor);
+      setRascunho({
+        ...rascunho,
+        cidadeId: Number(valor),
+        bairroId: cidade?.bairros[0]?.id ?? null,
+      });
+    } else {
+      setRascunho({ ...rascunho, bairroId: Number(valor) });
+    }
+
+    setTipoSelecao(null);
+  }
+
+  async function salvarPerfil() {
+    if (!rascunho || salvandoPerfil) return;
+
+    const telefone = rascunho.telefone.replace(/\D/g, '');
+    if (rascunho.nome.trim().length < 3) {
+      setErroPerfil('O nome deve conter no mínimo 3 caracteres.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rascunho.email.trim())) {
+      setErroPerfil('Informe um e-mail válido.');
+      return;
+    }
+    if (![10, 11].includes(telefone.length)) {
+      setErroPerfil('Informe um telefone com DDD e 10 ou 11 dígitos.');
+      return;
+    }
+    if (!rascunho.areaInteresse || !rascunho.bairroId) {
+      setErroPerfil('Selecione sua área de interesse, cidade e bairro.');
+      return;
+    }
+
+    try {
+      setSalvandoPerfil(true);
+      setErroPerfil('');
+      const resposta = await ApiService.put('/auth/perfil', {
+        nome: rascunho.nome.trim(),
+        email: rascunho.email.trim().toLowerCase(),
+        telefone,
+        areaInteresse: rascunho.areaInteresse,
+        bairroId: rascunho.bairroId,
+      });
+      setPerfil(resposta.data);
+      await AsyncStorage.setItem('@emprego_user_data', JSON.stringify(resposta.data));
+      setRascunho(null);
+      setEditando(false);
+      setMensagemPerfil('Informações atualizadas com sucesso.');
+    } catch (erro) {
+      setErroPerfil(
+        erro instanceof Error ? erro.message : 'Não foi possível atualizar o perfil.',
+      );
+    } finally {
+      setSalvandoPerfil(false);
+    }
+  }
+
+  function cancelarEdicao() {
+    setRascunho(null);
+    setEditando(false);
+    setErroPerfil('');
+  }
 
   async function sair() {
     try {
@@ -189,31 +343,151 @@ export default function PerfilScreen() {
               </View>
             </View>
 
-            <View style={styles.infoCard}>
-              <View style={styles.infoGroup}>
-                <Text style={styles.infoLabel}>Telefone</Text>
-                <Text style={styles.infoValue}>
-                  {perfil.telefone || 'Não informado'}
-                </Text>
-              </View>
+            {editando && rascunho ? (
+              <View style={styles.infoCard}>
+                <Text style={styles.formTitle}>Editar informações</Text>
 
-              <View style={styles.infoGroup}>
-                <Text style={styles.infoLabel}>Área de interesse</Text>
-                <Text style={styles.infoValue}>
-                  {perfil.areaInteresse || 'Não informado'}
-                </Text>
-              </View>
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>Nome completo</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={rascunho.nome}
+                    onChangeText={(nome) => setRascunho({ ...rascunho, nome })}
+                    placeholder="Seu nome completo"
+                    autoCapitalize="words"
+                  />
+                </View>
 
-              <View style={styles.infoGroup}>
-                <Text style={styles.infoLabel}>
-                  Região cadastrada (cidade e bairro)
-                </Text>
-                <Text style={styles.infoValue}>
-                  {[perfil.cidade, perfil.bairro].filter(Boolean).join(' · ') ||
-                    'Não informado'}
-                </Text>
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>E-mail</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={rascunho.email}
+                    onChangeText={(email) => setRascunho({ ...rascunho, email })}
+                    placeholder="voce@email.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                </View>
+
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>Telefone</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={rascunho.telefone}
+                    onChangeText={(telefone) =>
+                      setRascunho({ ...rascunho, telefone: formatarTelefone(telefone) })
+                    }
+                    placeholder="(83) 90000-0000"
+                    keyboardType="phone-pad"
+                  />
+                </View>
+
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>Área de interesse</Text>
+                  <TouchableOpacity
+                    style={styles.select}
+                    onPress={() => setTipoSelecao('area')}
+                  >
+                    <Text style={rascunho.areaInteresse ? styles.selectText : styles.placeholder}>
+                      {AREAS.find((area) => area.value === rascunho.areaInteresse)?.label ||
+                        'Selecione uma área'}
+                    </Text>
+                    <Ionicons name="chevron-down" size={20} color="#64748b" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>Cidade</Text>
+                  <TouchableOpacity
+                    style={styles.select}
+                    disabled={localidades.length === 0}
+                    onPress={() => setTipoSelecao('cidade')}
+                  >
+                    <Text style={cidadeAtual ? styles.selectText : styles.placeholder}>
+                      {cidadeAtual?.nome || perfil.cidade || 'Selecione uma cidade'}
+                    </Text>
+                    <Ionicons name="chevron-down" size={20} color="#64748b" />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>Bairro</Text>
+                  <TouchableOpacity
+                    style={styles.select}
+                    disabled={!rascunho.cidadeId || bairrosDisponiveis.length === 0}
+                    onPress={() => setTipoSelecao('bairro')}
+                  >
+                    <Text
+                      style={rascunho.bairroId ? styles.selectText : styles.placeholder}
+                    >
+                      {bairrosDisponiveis.find((bairro) => bairro.id === rascunho.bairroId)?.nome ||
+                        perfil.bairro || 'Selecione um bairro'}
+                    </Text>
+                    <Ionicons name="chevron-down" size={20} color="#64748b" />
+                  </TouchableOpacity>
+                </View>
+
+                {erroPerfil ? (
+                  <View style={styles.errorBanner}>
+                    <Text style={styles.errorBannerText}>{erroPerfil}</Text>
+                  </View>
+                ) : null}
+
+                <TouchableOpacity
+                  style={[styles.solidButton, salvandoPerfil && styles.buttonDisabled]}
+                  onPress={salvarPerfil}
+                  disabled={salvandoPerfil}
+                >
+                  {salvandoPerfil ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Text style={styles.solidButtonText}>Salvar informações</Text>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.cancelEditButton}
+                  onPress={cancelarEdicao}
+                  disabled={salvandoPerfil}
+                >
+                  <Text style={styles.cancelEditText}>Cancelar edição</Text>
+                </TouchableOpacity>
               </View>
-            </View>
+            ) : (
+              <View style={styles.infoCard}>
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>Telefone</Text>
+                  <Text style={styles.infoValue}>
+                    {formatarTelefone(perfil.telefone) || 'Não informado'}
+                  </Text>
+                </View>
+
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>Área de interesse</Text>
+                  <Text style={styles.infoValue}>
+                    {AREAS.find((area) => area.value === perfil.areaInteresse)?.label ||
+                      perfil.areaInteresse || 'Não informado'}
+                  </Text>
+                </View>
+
+                <View style={styles.infoGroup}>
+                  <Text style={styles.infoLabel}>
+                    Região cadastrada (cidade e bairro)
+                  </Text>
+                  <Text style={styles.infoValue}>
+                    {[perfil.cidade, perfil.bairro].filter(Boolean).join(' · ') ||
+                      'Não informado'}
+                  </Text>
+                </View>
+
+                <TouchableOpacity style={styles.solidButton} onPress={iniciarEdicao}>
+                  <Text style={styles.solidButtonText}>Editar informações</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            {mensagemPerfil ? (
+              <Text style={styles.successMessage}>{mensagemPerfil}</Text>
+            ) : null}
           </>
         ) : (
           <Text style={styles.infoValue}>
@@ -284,6 +558,44 @@ export default function PerfilScreen() {
 </TouchableOpacity>
 
       </ScrollView>
+
+      <Modal
+        visible={tipoSelecao !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTipoSelecao(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {tipoSelecao === 'area'
+                  ? 'Selecione uma área'
+                  : tipoSelecao === 'cidade'
+                    ? 'Selecione uma cidade'
+                    : 'Selecione um bairro'}
+              </Text>
+              <TouchableOpacity onPress={() => setTipoSelecao(null)}>
+                <Ionicons name="close" size={24} color="#111827" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView>
+              {opcoesSelecao.map((opcao) => (
+                <TouchableOpacity
+                  key={opcao.value}
+                  style={styles.option}
+                  onPress={() => selecionarOpcao(opcao.value)}
+                >
+                  <Text style={styles.optionText}>{opcao.label}</Text>
+                </TouchableOpacity>
+              ))}
+              {opcoesSelecao.length === 0 ? (
+                <Text style={styles.emptyOptions}>Nenhuma opção disponível.</Text>
+              ) : null}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -385,6 +697,104 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: '#111827',
+  },
+  formTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 16,
+  },
+  input: {
+    height: 44,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    color: '#111827',
+    fontSize: 14,
+    backgroundColor: '#ffffff',
+  },
+  select: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#ffffff',
+  },
+  selectText: {
+    color: '#111827',
+    fontSize: 14,
+  },
+  placeholder: {
+    color: '#9ca3af',
+    fontSize: 14,
+  },
+  buttonDisabled: {
+    opacity: 0.7,
+  },
+  cancelEditButton: {
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  cancelEditText: {
+    color: '#64748b',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  successMessage: {
+    color: '#0b6643',
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: -12,
+    marginBottom: 16,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalContent: {
+    maxHeight: '80%',
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 16,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  option: {
+    minHeight: 48,
+    justifyContent: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  optionText: {
+    color: '#111827',
+    fontSize: 14,
+  },
+  emptyOptions: {
+    color: '#64748b',
+    textAlign: 'center',
+    paddingVertical: 20,
+    fontSize: 14,
   },
   sectionTitle: {
     fontSize: 15,

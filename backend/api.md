@@ -151,13 +151,34 @@ Retorna os dados atuais do candidato autenticado, incluindo telefone, área de i
       "email": "juan@exemplo.com",
       "telefone": "83988880000",
       "areaInteresse": "comercio",
+      "cidadeId": 1,
       "cidade": "Guarabira",
+      "bairroId": 10,
       "bairro": "Centro"
     }
-    ```
+  ```
   - `401 Unauthorized`: token ausente, inválido ou expirado.
   - `403 Forbidden`: o usuário autenticado não é candidato.
   - `404 Not Found`: candidato não encontrado.
+
+---
+
+### `PUT /auth/perfil`
+
+Atualiza os dados da conta do candidato autenticado. O telefone deve conter 10 ou 11 dígitos; o e-mail precisa ser único. O novo e-mail será usado no próximo login.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>`
+- **Corpo:**
+  ```json
+  {
+    "nome": "Juan Nicolas",
+    "email": "juan@exemplo.com",
+    "telefone": "83988880000",
+    "areaInteresse": "comercio",
+    "bairroId": 10
+  }
+  ```
+- **Respostas:** retorna `200 OK` com o perfil atualizado no mesmo formato de `GET /auth/perfil`; `400 Bad Request` para campos inválidos; `401 Unauthorized` para token inválido ou ausente; `403 Forbidden` para perfil que não seja candidato; `409 Conflict` se o e-mail já estiver em uso; `404 Not Found` se o candidato ou bairro não existir.
 
 ---
 
