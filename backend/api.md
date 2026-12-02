@@ -4,7 +4,7 @@ Especificação técnica das rotas REST, payloads, validações, respostas e **m
 
 ## 📄 1. Convenções Gerais
 
-- **Formato de Dados:** Todos os corpos de requisição e resposta utilizam `application/json`.
+- **Formato de Dados:** Requisições e respostas usam `application/json`, exceto upload de arquivos (`multipart/form-data`) e downloads binários.
 - **Códigos/Enums:** Valores de enums devem ser enviados e retornados estritamente em **letras minúsculas e sem acentuação**.
 - **Autenticação:** As rotas protegidas exigem o cabeçalho `Authorization: Bearer <TOKEN_JWT>`.
 - **Erros de Validação (HTTP 400):**
@@ -28,7 +28,7 @@ Especificação técnica das rotas REST, payloads, validações, respostas e **m
 | **Regime de Trabalho** | `presencial`, `hibrido`, `remoto` |
 | **Turno de Trabalho** | `integral`, `manha`, `tarde`, `noturno` |
 | **Status da Vaga** | `aberta`, `pausada`, `encerrada`, `cancelada` |
-| **Status da Candidatura** | `enviada`, `em_analise`, `curriculo_visto`, `entrevista`, `encerrada`, `rejeitada` |
+| **Status da Candidatura** | `enviada`, `em_analise`, `curriculo_visto`, `entrevista`, `encerrada`, `rejeitada`, `cancelada` |
 
 ---
 
@@ -136,6 +136,52 @@ Autentica o usuário e retorna o token JWT.
 
 ---
 
+### `GET /auth/perfil`
+
+Retorna os dados atuais do candidato autenticado, incluindo telefone, área de interesse e região cadastrada.
+
+- **Tela Utilizadora:** `Candidato / Perfil`
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>`
+- **Respostas:**
+  - `200 OK`:
+    ```json
+    {
+      "id": 1,
+      "nome": "Juan Nicolas",
+      "email": "juan@exemplo.com",
+      "telefone": "83988880000",
+      "areaInteresse": "comercio",
+      "cidadeId": 1,
+      "cidade": "Guarabira",
+      "bairroId": 10,
+      "bairro": "Centro"
+    }
+  ```
+  - `401 Unauthorized`: token ausente, inválido ou expirado.
+  - `403 Forbidden`: o usuário autenticado não é candidato.
+  - `404 Not Found`: candidato não encontrado.
+
+---
+
+### `PUT /auth/perfil`
+
+Atualiza os dados da conta do candidato autenticado. O telefone deve conter 10 ou 11 dígitos; o e-mail precisa ser único. O novo e-mail será usado no próximo login.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>`
+- **Corpo:**
+  ```json
+  {
+    "nome": "Juan Nicolas",
+    "email": "juan@exemplo.com",
+    "telefone": "83988880000",
+    "areaInteresse": "comercio",
+    "bairroId": 10
+  }
+  ```
+- **Respostas:** retorna `200 OK` com o perfil atualizado no mesmo formato de `GET /auth/perfil`; `400 Bad Request` para campos inválidos; `401 Unauthorized` para token inválido ou ausente; `403 Forbidden` para perfil que não seja candidato; `409 Conflict` se o e-mail já estiver em uso; `404 Not Found` se o candidato ou bairro não existir.
+
+---
+
 ### `GET /localidades`
 
 Retorna as cidades e seus respectivos bairros com coordenadas geográficas.
@@ -240,7 +286,7 @@ Inscreve o candidato logado na vaga.
 
 ### `GET /candidaturas/minhas`
 
-Retorna as candidaturas do candidato logado.
+Retorna a candidatura mais recente do candidato para cada vaga. Candidaturas canceladas não aparecem; as rejeitadas continuam visíveis para o candidato com o status correspondente.
 
 - **Tela Utilizadora:** `Candidato / MinhasCandidaturas`
 - **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
@@ -258,6 +304,46 @@ Retorna as candidaturas do candidato logado.
       }
     ]
     ```
+
+---
+
+### `POST /candidaturas/:id/cancelar`
+
+Cancela uma candidatura ativa ou rejeitada do candidato autenticado. Ela deixa de aparecer na lista do candidato, mas permanece no histórico; depois do cancelamento, o candidato pode se candidatar novamente à mesma vaga.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
+- **Respostas:**
+  - `200 OK`: `{ "id": 99, "status": "cancelada", "mensagem": "Candidatura cancelada com sucesso." }`
+  - `403 Forbidden`: somente candidatos podem cancelar candidaturas.
+  - `404 Not Found`: candidatura não encontrada para o candidato autenticado.
+  - `409 Conflict`: candidatura já está em estado final.
+
+---
+
+### `GET /curriculos`
+
+Consulta se o candidato logado já possui um currículo enviado.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
+- **Respostas:**
+  - `200 OK`: `{ "temCurriculo": true, "nomeArquivo": "curriculo.pdf" }`
+  - `403 Forbidden`: `{ "erro": "Apenas candidatos podem consultar seus currículos." }`
+
+---
+
+### `POST /curriculos`
+
+Envia ou substitui o currículo PDF do candidato logado. O arquivo fica em armazenamento privado; o ID do candidato é obtido pelo token.
+
+- **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil candidato)*
+- **Content-Type:** `multipart/form-data`
+- **Campo do arquivo:** `arquivo`
+- **Validações:** PDF válido, extensão `.pdf` e tamanho máximo de 5 MiB.
+- **Respostas:**
+  - `201 Created`: `{ "mensagem": "Currículo enviado com sucesso.", "nomeArquivo": "curriculo.pdf" }`
+  - `400 Bad Request`: arquivo ausente ou PDF inválido.
+  - `403 Forbidden`: somente candidatos podem enviar currículos.
+  - `413 Payload Too Large`: arquivo acima de 5 MiB.
 
 ---
 
@@ -395,7 +481,7 @@ Retorna métricas do painel e as vagas da empresa logada.
 
 ### `GET /empresa/candidaturas`
 
-Lista todas as candidaturas recebidas nas vagas da empresa.
+Na lista normal, retorna no máximo uma candidatura ativa por candidato e vaga, considerando o registro mais recente; canceladas e rejeitadas ficam ocultas. Com `status=rejeitada`, retorna o histórico de todas as candidaturas rejeitadas da empresa, sem deduplicar candidatos. Use `vagaId` junto de `status=rejeitada` para consultar os rejeitados de uma vaga específica.
 
 - **Tela Utilizadora:** `Empresa / Candidatos` (Aba Candidatos)
 - **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil empresa)*
@@ -406,15 +492,29 @@ Lista todas as candidaturas recebidas nas vagas da empresa.
     [
       {
         "id": 99,
+        "vagaId": 12,
         "candidatoNome": "Juan Nicolas",
         "cargoPretendido": "Atendente de Balcão",
         "bairro": "Centro",
         "dataCandidatura": "2026-11-04T10:00:00.000Z",
         "status": "enviada",
-        "urlCurriculoPdf": null
+        "urlCurriculoPdf": "/curriculos/download/<TOKEN_TEMPORARIO>"
       }
     ]
     ```
+
+`urlCurriculoPdf` é um caminho relativo assinado com validade de 15 minutos. O app deve combiná-lo com `EXPO_PUBLIC_API_URL`; o download revalida que a empresa autenticada na listagem ainda é dona da vaga, e o arquivo não fica exposto como conteúdo estático.
+
+---
+
+### `GET /curriculos/download/<token>`
+
+Baixa o PDF de uma candidatura usando o link temporário recebido em `urlCurriculoPdf`. O token é uma autorização de curta duração; o endpoint consulta novamente a vaga e a empresa responsável antes de entregar o arquivo.
+
+- **Respostas:**
+  - `200 OK`: arquivo `application/pdf`.
+  - `401 Unauthorized`: token inválido ou expirado.
+  - `404 Not Found`: candidatura, currículo ou autorização não encontrados.
 
 ---
 

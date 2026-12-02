@@ -20,6 +20,7 @@ export default function LoginScreen() {
   const [activeTab, setActiveTab] = useState<'entrar' | 'criar'>('entrar');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
   const [loading, setLoading] = useState(false);
   const [erroEmail, setErroEmail] = useState(false);
   const [erroSenha, setErroSenha] = useState(false);
@@ -134,14 +135,28 @@ export default function LoginScreen() {
 
         <View style={styles.inputGroup}>
           <Text style={styles.label}>Senha</Text>
-          <TextInput
-            style={[styles.input, erroSenha && styles.inputError]}
-            placeholder="Sua senha"
-            placeholderTextColor="#9ca3af"
-            secureTextEntry
-            value={senha}
-            onChangeText={setSenha}
-          />
+          <View style={[styles.passwordInputContainer, erroSenha && styles.inputError]}>
+            <TextInput
+              style={styles.passwordInput}
+              placeholder="Sua senha"
+              placeholderTextColor="#9ca3af"
+              secureTextEntry={!mostrarSenha}
+              value={senha}
+              onChangeText={setSenha}
+            />
+            <TouchableOpacity
+              style={styles.passwordVisibilityButton}
+              onPress={() => setMostrarSenha(!mostrarSenha)}
+              accessibilityRole="button"
+              accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+            >
+              <Ionicons
+                name={mostrarSenha ? 'eye-off-outline' : 'eye-outline'}
+                size={20}
+                color="#64748b"
+              />
+            </TouchableOpacity>
+          </View>
           {erroSenha && <Text style={styles.errorText}>Informe sua senha.</Text>}
         </View>
 
@@ -189,6 +204,9 @@ const styles = StyleSheet.create({
   inputGroup: { marginBottom: 16 },
   label: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 6 },
   input: { height: 48, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 12, paddingHorizontal: 16, fontSize: 14, color: '#111827', backgroundColor: '#ffffff' },
+  passwordInputContainer: { height: 48, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 12, paddingRight: 8, flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff' },
+  passwordInput: { flex: 1, height: 48, paddingHorizontal: 16, fontSize: 14, color: '#111827' },
+  passwordVisibilityButton: { padding: 8 },
   inputError: { borderColor: '#ef4444' },
   errorText: { color: '#ef4444', fontSize: 12, marginTop: 4 },
   submitButton: { backgroundColor: '#0b6643', height: 48, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 8, marginBottom: 20 },

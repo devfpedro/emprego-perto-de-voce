@@ -6,7 +6,13 @@ CONTRATOS_VALIDOS = {'clt', 'meio_periodo', 'temporario', 'estagio'}
 REGIMES_VALIDOS = {'presencial', 'hibrido', 'remoto'}
 TURNOS_VALIDOS = {'integral', 'manha', 'tarde', 'noturno'}
 STATUS_VAGA_VALIDOS = {'aberta', 'pausada', 'encerrada', 'cancelada'}
-STATUS_CANDIDATURA_VALIDOS = {'enviada', 'em_analise', 'curriculo_visto', 'entrevista', 'encerrada', 'rejeitada'}
+STATUS_CANDIDATURA_CANCELAVEIS = {
+    'enviada', 'em_analise', 'curriculo_visto', 'entrevista', 'rejeitada'
+}
+STATUS_CANDIDATURA_VALIDOS = STATUS_CANDIDATURA_CANCELAVEIS | {
+    'encerrada', 'rejeitada', 'cancelada'
+}
+STATUS_CANDIDATURA_EMPRESA_VALIDOS = STATUS_CANDIDATURA_VALIDOS - {'cancelada'}
 
 def validar_email(email):
     pattern = r'^[^\s@]+@[^\s@]+\.[^\s@]+$'

@@ -151,15 +151,16 @@ CREATE TABLE candidaturas (
     CONSTRAINT fk_candidaturas_candidato
         FOREIGN KEY (candidato_id) REFERENCES candidatos(usuario_id),
 
-    CONSTRAINT uq_candidaturas_vaga_candidato
-        UNIQUE (vaga_id, candidato_id),
-
     CONSTRAINT chk_candidaturas_status
         CHECK (status IN (
             'enviada', 'em_analise', 'curriculo_visto',
-            'entrevista', 'encerrada', 'rejeitada'
+            'entrevista', 'encerrada', 'rejeitada', 'cancelada'
         ))
 );
+
+CREATE UNIQUE INDEX uq_candidaturas_vaga_candidato
+    ON candidaturas (vaga_id, candidato_id)
+    WHERE status <> 'cancelada';
 
 CREATE INDEX idx_vagas_status_area_bairro
     ON vagas (status, area, bairro_id);

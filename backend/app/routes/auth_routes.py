@@ -12,7 +12,7 @@ from app.validators import (
     PERFIS_VALIDOS,
     AREAS_VALIDAS
 )
-from app.auth import gerar_token
+from app.auth import gerar_token, token_requerido
 from app.db import get_db_connection
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
@@ -215,3 +215,139 @@ def login():
 
     except Exception:
         return jsonify({'erro': 'Erro interno ao realizar login.'}), 500
+
+
+@auth_bp.route('/perfil', methods=['GET'])
+@token_requerido
+def consultar_perfil():
+    usuario = request.usuario_logado
+    if usuario.get('perfil') != 'candidato':
+        return jsonify({'erro': 'Apenas candidatos podem consultar este perfil.'}), 403
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT u.id, u.email, u.telefone, c.nome, c.area_interesse,
+                           cidades.id AS cidade_id, cidades.nome AS cidade,
+                           bairros.id AS bairro_id, bairros.nome AS bairro
+                    FROM usuarios u
+                    JOIN candidatos c ON c.usuario_id = u.id
+                    JOIN bairros ON bairros.id = c.bairro_id
+                    JOIN cidades ON cidades.id = bairros.cidade_id
+                    WHERE u.id = %s;
+                """, (usuario['id'],))
+                perfil = cur.fetchone()
+
+        if not perfil:
+            return jsonify({'erro': 'Candidato não encontrado.'}), 404
+
+        return jsonify({
+            'id': perfil['id'],
+            'nome': perfil['nome'],
+            'email': perfil['email'],
+            'telefone': perfil['telefone'],
+            'areaInteresse': perfil['area_interesse'],
+            'cidadeId': perfil['cidade_id'],
+            'cidade': perfil['cidade'],
+            'bairroId': perfil['bairro_id'],
+            'bairro': perfil['bairro'],
+        }), 200
+    except Exception:
+        return jsonify({'erro': 'Erro interno ao consultar perfil.'}), 500
+
+
+@auth_bp.route('/perfil', methods=['PUT'])
+@token_requerido
+def atualizar_perfil():
+    usuario = request.usuario_logado
+    if usuario.get('perfil') != 'candidato':
+        return jsonify({'erro': 'Apenas candidatos podem atualizar este perfil.'}), 403
+
+    data, erro = obter_json_objeto()
+    if erro:
+        return jsonify(erro[0]), erro[1]
+
+    nome_raw = data.get('nome')
+    nome = nome_raw.strip() if isinstance(nome_raw, str) else ''
+    email_raw = data.get('email')
+    email = email_raw.lower().strip() if isinstance(email_raw, str) else ''
+    telefone_raw = data.get('telefone')
+    telefone = re.sub(r'\D', '', telefone_raw) if isinstance(telefone_raw, str) else ''
+    area_interesse = data.get('areaInteresse')
+    bairro_id_raw = data.get('bairroId')
+
+    if len(nome) < 3:
+        return jsonify({'erro': 'O nome deve conter no mínimo 3 caracteres.'}), 400
+    if len(nome) > 150:
+        return jsonify({'erro': 'O nome deve conter no máximo 150 caracteres.'}), 400
+    if not validar_email(email):
+        return jsonify({'erro': 'Informe um e-mail válido.'}), 400
+    if len(email) > 255:
+        return jsonify({'erro': 'O e-mail deve conter no máximo 255 caracteres.'}), 400
+    if not validar_telefone(telefone):
+        return jsonify({'erro': 'Telefone inválido. Deve conter 10 ou 11 dígitos.'}), 400
+    if not isinstance(area_interesse, str) or area_interesse.strip() not in AREAS_VALIDAS:
+        return jsonify({'erro': 'Área de interesse inválida.'}), 400
+    area_interesse = area_interesse.strip()
+
+    try:
+        bairro_id = int(bairro_id_raw)
+    except (TypeError, ValueError):
+        return jsonify({'erro': 'Selecione uma cidade e um bairro válidos.'}), 400
+    if isinstance(bairro_id_raw, bool) or bairro_id <= 0:
+        return jsonify({'erro': 'Selecione uma cidade e um bairro válidos.'}), 400
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT 1 FROM candidatos WHERE usuario_id = %s;',
+                    (usuario['id'],),
+                )
+                if not cur.fetchone():
+                    return jsonify({'erro': 'Candidato não encontrado.'}), 404
+
+                cur.execute('SELECT 1 FROM bairros WHERE id = %s;', (bairro_id,))
+                if not cur.fetchone():
+                    return jsonify({'erro': 'Selecione uma cidade e um bairro válidos.'}), 400
+
+                cur.execute("""
+                    UPDATE usuarios
+                    SET email = %s, telefone = %s
+                    WHERE id = %s AND perfil = 'candidato';
+                """, (email, telefone, usuario['id']))
+                cur.execute("""
+                    UPDATE candidatos
+                    SET nome = %s, area_interesse = %s, bairro_id = %s
+                    WHERE usuario_id = %s;
+                """, (nome, area_interesse, bairro_id, usuario['id']))
+                cur.execute("""
+                    SELECT u.id, u.email, u.telefone, c.nome, c.area_interesse,
+                           cidades.id AS cidade_id, cidades.nome AS cidade,
+                           bairros.id AS bairro_id, bairros.nome AS bairro
+                    FROM usuarios u
+                    JOIN candidatos c ON c.usuario_id = u.id
+                    JOIN bairros ON bairros.id = c.bairro_id
+                    JOIN cidades ON cidades.id = bairros.cidade_id
+                    WHERE u.id = %s;
+                """, (usuario['id'],))
+                perfil = cur.fetchone()
+
+        return jsonify({
+            'id': perfil['id'],
+            'nome': perfil['nome'],
+            'email': perfil['email'],
+            'telefone': perfil['telefone'],
+            'areaInteresse': perfil['area_interesse'],
+            'cidadeId': perfil['cidade_id'],
+            'cidade': perfil['cidade'],
+            'bairroId': perfil['bairro_id'],
+            'bairro': perfil['bairro'],
+        }), 200
+    except UniqueViolation as e:
+        if e.diag.constraint_name == 'usuarios_email_key':
+            return jsonify({'erro': 'Este e-mail já está em uso.'}), 409
+        return jsonify({'erro': 'Os dados informados já estão em uso.'}), 409
+    except Exception:
+        return jsonify({'erro': 'Erro interno ao atualizar perfil.'}), 500
