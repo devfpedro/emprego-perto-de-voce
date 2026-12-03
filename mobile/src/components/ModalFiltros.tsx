@@ -12,6 +12,13 @@ import BotaoIcone from '@/components/BotaoIcone';
 import Chip from '@/components/Chip';
 import { ALVO_MINIMO, Cores } from '@/constants/theme';
 
+export type FiltrosAplicados = {
+  areasSelecionadas: string[];
+  contratosSelecionados: string[];
+  distancia: number;
+  tipoVisualizacao: string;
+};
+
 export type FiltrosRascunho = {
   areasSelecionadas: string[];
   contratosSelecionados: string[];
@@ -22,6 +29,10 @@ interface ModalFiltrosProps {
   visible: boolean;
   onClose: () => void;
   onApply: (filtros: any) => void;
+  /** Filtros que o mapa está usando: é com eles que o modal abre. */
+  atuais: FiltrosAplicados;
+  /** Estado inicial do mapa, restaurado por "Limpar". */
+  iniciais: FiltrosAplicados;
   /** Quantas vagas o rascunho atual mostraria. */
   contar: (filtros: FiltrosRascunho) => Promise<number>;
 }
@@ -30,16 +41,33 @@ const AREAS_ATUACAO = ['Alimentação', 'Comércio', 'Saúde', 'Serviços Gerais
 const TIPOS_CONTRATO = ['CLT', 'Meio Período', 'Temporário', 'Estágio'];
 const DISTANCIAS_KM = [1, 2, 5, 10];
 
-export default function ModalFiltros({ visible, onClose, onApply, contar }: ModalFiltrosProps) {
+export default function ModalFiltros({ visible, onClose, onApply, atuais, iniciais, contar }: ModalFiltrosProps) {
   const insets = useSafeAreaInsets();
-  const [tipoVisualizacao, setTipoVisualizacao] = useState<'Vagas' | 'Empresas'>('Vagas');
-  const [areasSelecionadas, setAreasSelecionadas] = useState<string[]>(['Alimentação']);
-  const [distancia, setDistancia] = useState(2); // em km
-  const [contratosSelecionados, setContratosSelecionados] = useState<string[]>([]);
+  const [tipoVisualizacao, setTipoVisualizacao] = useState(atuais.tipoVisualizacao);
+  const [areasSelecionadas, setAreasSelecionadas] = useState(atuais.areasSelecionadas);
+  const [distancia, setDistancia] = useState(atuais.distancia);
+  const [contratosSelecionados, setContratosSelecionados] = useState(atuais.contratosSelecionados);
+  const [contagem, setContagem] = useState<{ chave: string; total: number | null }>();
+
+  function carregarRascunho(filtros: FiltrosAplicados) {
+    setTipoVisualizacao(filtros.tipoVisualizacao);
+    setAreasSelecionadas(filtros.areasSelecionadas);
+    setDistancia(filtros.distancia);
+    setContratosSelecionados(filtros.contratosSelecionados);
+  }
+
+  // A cada abertura, o rascunho parte do que o mapa está usando.
+  const [estavaAberto, setEstavaAberto] = useState(visible);
+  if (visible !== estavaAberto) {
+    setEstavaAberto(visible);
+    if (visible) {
+      carregarRascunho(atuais);
+      setContagem(undefined);
+    }
+  }
 
   // O resultado guarda a chave do rascunho, para não exibir contagem antiga.
   const chave = JSON.stringify([distancia, areasSelecionadas, contratosSelecionados]);
-  const [contagem, setContagem] = useState<{ chave: string; total: number | null }>();
 
   useEffect(() => {
     if (!visible) return;
@@ -82,9 +110,7 @@ export default function ModalFiltros({ visible, onClose, onApply, contar }: Moda
   }
 
   function handleLimpar() {
-    setAreasSelecionadas([]);
-    setDistancia(5);
-    setContratosSelecionados([]);
+    carregarRascunho(iniciais);
   }
 
   return (

@@ -85,6 +85,13 @@ type Filtros = {
   tipoVisualizacao: string;
 };
 
+const FILTROS_INICIAIS: Filtros = {
+  areasSelecionadas: [],
+  contratosSelecionados: [],
+  distancia: 10,
+  tipoVisualizacao: 'Vagas',
+};
+
 async function buscarVagas(distancia: number, coordenadas: Coordenadas | null): Promise<Vaga[]> {
   const parametros = [
     `raioKm=${encodeURIComponent(String(distancia))}`,
@@ -177,12 +184,7 @@ export default function MapaScreen() {
   const [regiao, setRegiao] = useState<Region>(REGIAO_PADRAO);
   const [erro, setErro] = useState('');
 
-  const [filtros, setFiltros] = useState({
-    areasSelecionadas: [] as string[],
-    contratosSelecionados: [] as string[],
-    distancia: 10,
-    tipoVisualizacao: 'Vagas',
-  });
+  const [filtros, setFiltros] = useState(FILTROS_INICIAIS);
 
   const carregarVagas = useCallback(async (
     distancia = filtros.distancia,
@@ -715,6 +717,8 @@ export default function MapaScreen() {
         visible={modalFiltrosVisible}
         onClose={() => setModalFiltrosVisible(false)}
         onApply={aplicarFiltros}
+        atuais={filtros}
+        iniciais={FILTROS_INICIAIS}
         contar={contarVagas}
       />
     </SafeAreaView>
