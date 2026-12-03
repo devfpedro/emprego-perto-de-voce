@@ -8,19 +8,30 @@ import {
   StyleSheet,
   Alert,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { ApiService } from '../../../service/api';
+import { ApiError, ApiService } from '../../../service/api';
+import Aviso from '@/components/Aviso';
+import Chip from '@/components/Chip';
+import { ALVO_MINIMO, Cores, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
 
 const ABAS = ['Todas', 'Em andamento', 'Encerradas'];
 const STATUS_ATIVOS = ['enviada', 'em_analise', 'curriculo_visto', 'entrevista'];
+const MENSAGEM_VAZIA: Record<string, string> = {
+  Todas: 'Você ainda não se candidatou a nenhuma vaga. Explore o mapa!',
+  'Em andamento': 'Nenhuma candidatura em andamento.',
+  Encerradas: 'Nenhuma candidatura encerrada.',
+};
 
 export default function MinhasCandidaturasScreen() {
   const [candidaturas, setCandidaturas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [abaAtiva, setAbaAtiva] = useState('Todas');
   const [cancelandoId, setCancelandoId] = useState<number | null>(null);
+  const [erro, setErro] = useState('');
+  const fonteGrande = useWindowDimensions().fontScale >= 1.3;
 
   function exibirAlerta(titulo: string, mensagem: string) {
     if (Platform.OS === 'web') {
@@ -41,10 +52,12 @@ export default function MinhasCandidaturasScreen() {
   async function carregarCandidaturas() {
     try {
       setLoading(true);
+      setErro('');
       const response = await ApiService.get('/candidaturas/minhas');
       setCandidaturas(Array.isArray(response.data) ? response.data : []);
     } catch (error) {
       console.error(error);
+      setErro('Não foi possível carregar suas candidaturas. Verifique sua conexão.');
     } finally {
       setLoading(false);
     }
@@ -79,9 +92,9 @@ export default function MinhasCandidaturasScreen() {
       case 'rejeitada':
         return { label: 'Rejeitada', bg: '#fee2e2', color: '#b91c1c' };
       case 'cancelada':
-        return { label: 'Cancelada', bg: '#f1f5f9', color: '#64748b' };
+        return { label: 'Cancelada', bg: '#f1f5f9', color: '#475569' };
       default:
-        return { label: 'Encerrada', bg: '#f1f5f9', color: '#64748b' };
+        return { label: 'Encerrada', bg: '#f1f5f9', color: '#475569' };
     }
   }
 
@@ -96,7 +109,7 @@ export default function MinhasCandidaturasScreen() {
     } catch (error) {
       exibirAlerta(
         'Não foi possível cancelar',
-        error instanceof Error ? error.message : 'Tente novamente mais tarde.',
+        error instanceof ApiError ? error.message : 'Verifique sua conexão e tente de novo.',
       );
     } finally {
       setCancelandoId(null);
@@ -151,17 +164,20 @@ function formatarData(dataStr: string) {
   }
 }
 
-  const semResultados = !loading && candidaturasFiltradas.length === 0;
+  const semDados = erro !== '' && candidaturas.length === 0;
+  const semResultados = !loading && !semDados && candidaturasFiltradas.length === 0;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.headerContent}>
-          <Text style={styles.headerTitle}>Minhas candidaturas</Text>
+          <Text style={styles.headerTitle} accessibilityRole="header">Minhas candidaturas</Text>
           <Text style={styles.headerSub}>
             {loading
               ? 'Carregando...'
-              : `${candidaturas.length} ${
+              : semDados
+                ? 'Lista indisponível'
+                : `${candidaturas.length} ${
                   candidaturas.length === 1
                     ? 'candidatura acompanhada'
                     : 'candidaturas acompanhadas'
@@ -169,27 +185,18 @@ function formatarData(dataStr: string) {
           </Text>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabsContainer}
-        >
-          {ABAS.map((aba) => {
-            const isActive = abaAtiva === aba;
-
-            return (
-              <TouchableOpacity
-                key={aba}
-                style={[styles.tabChip, isActive && styles.tabChipActive]}
-                onPress={() => setAbaAtiva(aba)}
-              >
-                <Text style={[styles.tabText, isActive && styles.tabTextActive]}>
-                  {aba}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {/* Quebra linha em fonte grande: nenhuma aba fica fora da tela. */}
+        <View style={styles.tabsContainer}>
+          {ABAS.map((aba) => (
+            <Chip
+              key={aba}
+              tipo="aba"
+              rotulo={aba}
+              selecionado={abaAtiva === aba}
+              onPress={() => setAbaAtiva(aba)}
+            />
+          ))}
+        </View>
       </View>
 
       <ScrollView
@@ -197,23 +204,30 @@ function formatarData(dataStr: string) {
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}
       >
+        <Aviso mensagem={loading ? '' : erro} onAcao={carregarCandidaturas} />
+
         {loading ? (
-          <View style={styles.skeletonList}>
+          <View
+            style={styles.skeletonList}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Carregando candidaturas"
+          >
             <View style={styles.skeletonCard} />
             <View style={styles.skeletonCard} />
             <View style={styles.skeletonCard} />
           </View>
         ) : semResultados ? (
-          <View style={styles.emptyCard}>
+          <View style={styles.emptyCard} accessibilityLiveRegion="polite">
             <Ionicons
               name="document-text-outline"
               size={32}
               color="#9ca3af"
               style={{ marginBottom: 8 }}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
             />
-            <Text style={styles.emptyText}>
-              Você ainda não se candidatou a nenhuma vaga. Explore o mapa!
-            </Text>
+            <Text style={styles.emptyText}>{MENSAGEM_VAZIA[abaAtiva]}</Text>
           </View>
         ) : (
           candidaturasFiltradas.map((item) => {
@@ -223,24 +237,42 @@ function formatarData(dataStr: string) {
             const nomeEmpresa = item.empresa || 'Empresa';
             const nomeBairro = item.bairro || '';
 
+            const dataEnvio = formatarData(item.data || item.dataCandidatura);
+            const rejeitada = item.status === 'rejeitada';
+            const resumo = [
+              tituloVaga,
+              nomeEmpresa,
+              nomeBairro,
+              dataEnvio,
+              `Status: ${badge.label}`,
+              rejeitada ? 'Sua candidatura foi rejeitada pela empresa.' : '',
+            ].filter(Boolean).join(', ');
+
             return (
-              <View key={item.id} style={styles.candidaturaCard}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.avatarBox}>
-                    <Text style={styles.avatarText}>
-                      {String(nomeEmpresa).slice(0, 2).toUpperCase()}
-                    </Text>
-                  </View>
+              <View
+                key={item.id}
+                style={[styles.candidaturaCard, fonteGrande && styles.cardEmpilhado]}
+              >
+                <View
+                  style={[styles.cardHeader, fonteGrande && styles.cardHeaderEmpilhado]}
+                  accessible
+                  accessibilityLabel={resumo}
+                >
+                  {!fonteGrande && (
+                    <View style={styles.avatarBox}>
+                      <Text style={styles.avatarText} maxFontSizeMultiplier={ESCALA_MAXIMA_FIXOS}>
+                        {String(nomeEmpresa).slice(0, 2).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
 
                   <View style={styles.cardInfo}>
                     <Text style={styles.cardTitle}>{tituloVaga}</Text>
                     <Text style={styles.cardMeta}>
                       {nomeEmpresa} {nomeBairro ? `· ${nomeBairro}` : ''}
                     </Text>
-                    <Text style={styles.cardDate}>
-                      {formatarData(item.data || item.dataCandidatura)}
-                    </Text>
-                    {item.status === 'rejeitada' && (
+                    <Text style={styles.cardDate}>{dataEnvio}</Text>
+                    {rejeitada && (
                       <Text style={styles.rejectedMessage}>
                         Sua candidatura foi rejeitada pela empresa.
                       </Text>
@@ -248,12 +280,14 @@ function formatarData(dataStr: string) {
                   </View>
                 </View>
 
-                <View style={styles.cardActions}>
+                <View style={[styles.cardActions, fonteGrande && styles.cardActionsEmpilhado]}>
                   <View
                     style={[
                       styles.statusBadge,
                       { backgroundColor: badge.bg },
                     ]}
+                    importantForAccessibility="no-hide-descendants"
+                    accessibilityElementsHidden
                   >
                     <Text
                       style={[
@@ -273,7 +307,8 @@ function formatarData(dataStr: string) {
                       onPress={() => confirmarCancelamento(item)}
                       disabled={cancelandoId !== null}
                       accessibilityRole="button"
-                      accessibilityLabel={`Cancelar candidatura para ${tituloVaga}`}
+                      accessibilityLabel={`${cancelandoId === item.id ? 'Cancelando' : 'Cancelar'} candidatura para ${tituloVaga}`}
+                      accessibilityState={{ disabled: cancelandoId !== null, busy: cancelandoId === item.id }}
                     >
                       <Text style={styles.cancelButtonText}>
                         {cancelandoId === item.id ? 'Cancelando...' : 'Cancelar'}
@@ -317,28 +352,9 @@ const styles = StyleSheet.create({
   },
   tabsContainer: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     paddingBottom: 10,
-  },
-  tabChip: {
-    backgroundColor: '#f1f5f9',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  tabChipActive: {
-    backgroundColor: '#e6f4ea',
-    borderColor: '#0b6643',
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#4b5563',
-  },
-  tabTextActive: {
-    color: '#0b6643',
   },
   scroll: {
     flex: 1,
@@ -423,12 +439,27 @@ const styles = StyleSheet.create({
   },
   cardDate: {
     fontSize: 11,
-    color: '#9ca3af',
+    color: Cores.textoSuave,
   },
   rejectedMessage: {
     fontSize: 11,
     color: '#b91c1c',
     marginTop: 2,
+  },
+  cardEmpilhado: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
+  cardHeaderEmpilhado: {
+    flex: 0,
+    marginRight: 0,
+  },
+  cardActionsEmpilhado: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 12,
   },
   statusBadge: {
     paddingHorizontal: 10,
@@ -444,7 +475,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   cancelButton: {
-    paddingHorizontal: 10,
+    minHeight: ALVO_MINIMO,
+    minWidth: ALVO_MINIMO,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
     backgroundColor: '#fff1f2',

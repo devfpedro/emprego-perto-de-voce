@@ -1,21 +1,25 @@
-
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   Modal,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ApiService } from '../../../service/api';
+import { ApiError, ApiService } from '../../../service/api';
+import Aviso from '@/components/Aviso';
+import BotaoIcone from '@/components/BotaoIcone';
+import Campo, { Seletor } from '@/components/Campo';
+import { useFocoNoErro } from '@/hooks/use-foco-erro';
+import { ALVO_MINIMO, Cores, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
 
 const AREAS = [
   { label: 'Alimentação', value: 'alimentacao' },
@@ -28,6 +32,7 @@ const AREAS = [
 type Bairro = { id: number; nome: string };
 type Cidade = { id: number; nome: string; bairros: Bairro[] };
 type TipoSelecao = 'area' | 'cidade' | 'bairro';
+type CampoEdicao = 'nome' | 'email' | 'telefone' | 'area' | 'bairro';
 type DadosEdicao = {
   nome: string;
   email: string;
@@ -66,13 +71,22 @@ export default function PerfilScreen() {
   const [mensagemPerfil, setMensagemPerfil] = useState('');
   const [rascunho, setRascunho] = useState<DadosEdicao | null>(null);
   const [tipoSelecao, setTipoSelecao] = useState<TipoSelecao | null>(null);
+  const [erroCampo, setErroCampo] = useState<{ campo: CampoEdicao; mensagem: string } | null>(null);
+  const [erroCarga, setErroCarga] = useState('');
+  const [tentativa, setTentativa] = useState(0);
+  const [mensagemCurriculo, setMensagemCurriculo] = useState('');
+  const [erroSair, setErroSair] = useState('');
+  const { rolagem, medir, registrar, irPara } = useFocoNoErro();
+  const fonteGrande = useWindowDimensions().fontScale >= 1.3;
 
   useFocusEffect(
     useCallback(() => {
       let telaAtiva = true;
 
       async function carregarPerfil() {
+        const falhas: string[] = [];
         setLoading(true);
+        setErroCarga('');
 
         try {
           const dadosSalvos = await AsyncStorage.getItem('@emprego_user_data');
@@ -94,6 +108,7 @@ export default function PerfilScreen() {
           }
         } catch (erro) {
           console.error('Erro ao atualizar perfil:', erro);
+          falhas.push('seus dados');
         }
 
         try {
@@ -103,6 +118,7 @@ export default function PerfilScreen() {
           }
         } catch (erro) {
           console.error('Erro ao consultar localidades:', erro);
+          falhas.push('cidades e bairros');
         }
 
         try {
@@ -119,8 +135,16 @@ export default function PerfilScreen() {
           }
         } catch (erro) {
           console.error('Erro ao consultar currículo:', erro);
+          falhas.push('o currículo');
         } finally {
-          if (telaAtiva) setLoading(false);
+          if (telaAtiva) {
+            setErroCarga(
+              falhas.length
+                ? `Não foi possível carregar: ${falhas.join(', ')}. Verifique sua conexão.`
+                : '',
+            );
+            setLoading(false);
+          }
         }
       }
 
@@ -129,7 +153,9 @@ export default function PerfilScreen() {
       return () => {
         telaAtiva = false;
       };
-    }, []),
+      // "Tentar de novo" muda a tentativa para repetir a carga.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tentativa]),
   );
 
   const cidadeAtual = localidades.find((cidade) => cidade.id === rascunho?.cidadeId);
@@ -160,12 +186,16 @@ export default function PerfilScreen() {
       bairroId: bairroSalvo?.id ?? (Number(perfil.bairroId) || null),
     });
     setErroPerfil('');
+    setErroCampo(null);
     setMensagemPerfil('');
     setEditando(true);
   }
 
   function selecionarOpcao(valor: string | number) {
     if (!rascunho || !tipoSelecao) return;
+    setErroCampo((atual) =>
+      atual?.campo === (tipoSelecao === 'area' ? 'area' : 'bairro') ? null : atual,
+    );
 
     if (tipoSelecao === 'area') {
       setRascunho({ ...rascunho, areaInteresse: String(valor) });
@@ -183,30 +213,50 @@ export default function PerfilScreen() {
     setTipoSelecao(null);
   }
 
+  function alterarTexto(campo: 'nome' | 'email' | 'telefone', valor: string) {
+    if (!rascunho) return;
+    setRascunho({ ...rascunho, [campo]: valor });
+    setErroCampo((atual) => (atual?.campo === campo ? null : atual));
+  }
+
+  /** Mostra o erro junto do campo e leva o foco até ele. */
+  function falhar(campo: CampoEdicao, mensagem: string) {
+    setErroPerfil('');
+    setErroCampo({ campo, mensagem });
+    irPara(campo, 'formulario');
+  }
+
+  const erroDe = (campo: CampoEdicao) =>
+    erroCampo?.campo === campo ? erroCampo.mensagem : undefined;
+
   async function salvarPerfil() {
     if (!rascunho || salvandoPerfil) return;
 
     const telefone = rascunho.telefone.replace(/\D/g, '');
     if (rascunho.nome.trim().length < 3) {
-      setErroPerfil('O nome deve conter no mínimo 3 caracteres.');
+      falhar('nome', 'O nome deve conter no mínimo 3 caracteres.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rascunho.email.trim())) {
-      setErroPerfil('Informe um e-mail válido.');
+      falhar('email', 'Informe um e-mail válido.');
       return;
     }
     if (![10, 11].includes(telefone.length)) {
-      setErroPerfil('Informe um telefone com DDD e 10 ou 11 dígitos.');
+      falhar('telefone', 'Informe um telefone com DDD e 10 ou 11 dígitos.');
       return;
     }
     if (!rascunho.areaInteresse || !rascunho.bairroId) {
-      setErroPerfil('Selecione sua área de interesse, cidade e bairro.');
+      falhar(
+        rascunho.areaInteresse ? 'bairro' : 'area',
+        'Selecione sua área de interesse, cidade e bairro.',
+      );
       return;
     }
 
     try {
       setSalvandoPerfil(true);
       setErroPerfil('');
+      setErroCampo(null);
       const resposta = await ApiService.put('/auth/perfil', {
         nome: rascunho.nome.trim(),
         email: rascunho.email.trim().toLowerCase(),
@@ -221,7 +271,9 @@ export default function PerfilScreen() {
       setMensagemPerfil('Informações atualizadas com sucesso.');
     } catch (erro) {
       setErroPerfil(
-        erro instanceof Error ? erro.message : 'Não foi possível atualizar o perfil.',
+        erro instanceof ApiError
+          ? erro.message
+          : 'Não foi possível atualizar o perfil. Verifique sua conexão e tente de novo.',
       );
     } finally {
       setSalvandoPerfil(false);
@@ -232,10 +284,12 @@ export default function PerfilScreen() {
     setRascunho(null);
     setEditando(false);
     setErroPerfil('');
+    setErroCampo(null);
   }
 
   async function sair() {
     try {
+      setErroSair('');
       await AsyncStorage.multiRemove([
         '@emprego_token',
         '@emprego_perfil',
@@ -245,6 +299,7 @@ export default function PerfilScreen() {
       router.replace('/(auth)/login' as any);
     } catch (erro) {
       console.error('Erro ao sair:', erro);
+      setErroSair('Não foi possível sair da conta. Tente de novo.');
     }
   }
 
@@ -254,6 +309,7 @@ export default function PerfilScreen() {
     let enviandoArquivo = false;
     try {
       setErroUpload('');
+      setMensagemCurriculo('');
       const result = await DocumentPicker.getDocumentAsync({
         type: 'application/pdf',
         copyToCacheDirectory: true,
@@ -287,6 +343,7 @@ export default function PerfilScreen() {
         nome: file.name,
         data: 'Enviado recentemente',
       });
+      setMensagemCurriculo('Currículo enviado com sucesso.');
     } catch (erro) {
       console.error(
         enviandoArquivo ? 'Erro ao enviar currículo:' : 'Erro ao selecionar currículo:',
@@ -307,31 +364,35 @@ export default function PerfilScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.backButton}
-          onPress={() => router.back()}
-        >
-          <Ionicons name="arrow-back" size={20} color="#111827" />
-        </TouchableOpacity>
+        <BotaoIcone icone="arrow-back" rotulo="Voltar" onPress={() => router.back()} style={styles.backButton} />
 
-        <Text style={styles.headerTitle}>Meu perfil</Text>
+        <Text style={styles.headerTitle} accessibilityRole="header">Meu perfil</Text>
       </View>
 
       <ScrollView
+        ref={rolagem}
         style={styles.scroll}
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}
       >
+        <Aviso mensagem={loading ? '' : erroCarga} onAcao={() => setTentativa((n) => n + 1)} />
+
         {loading ? (
           <Text style={styles.infoValue}>Carregando perfil...</Text>
         ) : perfil ? (
           <>
-            <View style={styles.userCard}>
-              <View style={styles.avatarBox}>
-                <Text style={styles.avatarText}>
-                  {perfil.nome ? perfil.nome.slice(0, 2).toUpperCase() : 'US'}
-                </Text>
-              </View>
+            <View
+              style={styles.userCard}
+              accessible
+              accessibilityLabel={`${perfil.nome || 'Nome não informado'}, ${perfil.email || 'E-mail não informado'}`}
+            >
+              {!fonteGrande && (
+                <View style={styles.avatarBox}>
+                  <Text style={styles.avatarText} maxFontSizeMultiplier={ESCALA_MAXIMA_FIXOS}>
+                    {perfil.nome ? perfil.nome.slice(0, 2).toUpperCase() : 'US'}
+                  </Text>
+                </View>
+              )}
 
               <View style={styles.userInfo}>
                 <Text style={styles.userName}>
@@ -344,100 +405,87 @@ export default function PerfilScreen() {
             </View>
 
             {editando && rascunho ? (
-              <View style={styles.infoCard}>
-                <Text style={styles.formTitle}>Editar informações</Text>
+              <View style={styles.infoCard} onLayout={medir('formulario')}>
+                <Text style={styles.formTitle} accessibilityRole="header">Editar informações</Text>
 
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>Nome completo</Text>
-                  <TextInput
-                    style={styles.input}
+                <View onLayout={medir('nome')}>
+                  <Campo
+                    ref={registrar('nome')}
+                    rotulo="Nome completo"
+                    erro={erroDe('nome')}
                     value={rascunho.nome}
-                    onChangeText={(nome) => setRascunho({ ...rascunho, nome })}
+                    onChangeText={(nome) => alterarTexto('nome', nome)}
                     placeholder="Seu nome completo"
                     autoCapitalize="words"
                   />
                 </View>
 
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>E-mail</Text>
-                  <TextInput
-                    style={styles.input}
+                <View onLayout={medir('email')}>
+                  <Campo
+                    ref={registrar('email')}
+                    rotulo="E-mail"
+                    erro={erroDe('email')}
                     value={rascunho.email}
-                    onChangeText={(email) => setRascunho({ ...rascunho, email })}
+                    onChangeText={(email) => alterarTexto('email', email)}
                     placeholder="voce@email.com"
                     keyboardType="email-address"
                     autoCapitalize="none"
                   />
                 </View>
 
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>Telefone</Text>
-                  <TextInput
-                    style={styles.input}
+                <View onLayout={medir('telefone')}>
+                  <Campo
+                    ref={registrar('telefone')}
+                    rotulo="Telefone"
+                    erro={erroDe('telefone')}
                     value={rascunho.telefone}
-                    onChangeText={(telefone) =>
-                      setRascunho({ ...rascunho, telefone: formatarTelefone(telefone) })
-                    }
+                    onChangeText={(telefone) => alterarTexto('telefone', formatarTelefone(telefone))}
                     placeholder="(83) 90000-0000"
                     keyboardType="phone-pad"
                   />
                 </View>
 
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>Área de interesse</Text>
-                  <TouchableOpacity
-                    style={styles.select}
+                <View onLayout={medir('area')}>
+                  <Seletor
+                    ref={registrar('area')}
+                    rotulo="Área de interesse"
+                    erro={erroDe('area')}
+                    valor={AREAS.find((area) => area.value === rascunho.areaInteresse)?.label}
+                    placeholder="Selecione uma área"
                     onPress={() => setTipoSelecao('area')}
-                  >
-                    <Text style={rascunho.areaInteresse ? styles.selectText : styles.placeholder}>
-                      {AREAS.find((area) => area.value === rascunho.areaInteresse)?.label ||
-                        'Selecione uma área'}
-                    </Text>
-                    <Ionicons name="chevron-down" size={20} color="#64748b" />
-                  </TouchableOpacity>
+                  />
                 </View>
 
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>Cidade</Text>
-                  <TouchableOpacity
-                    style={styles.select}
-                    disabled={localidades.length === 0}
-                    onPress={() => setTipoSelecao('cidade')}
-                  >
-                    <Text style={cidadeAtual ? styles.selectText : styles.placeholder}>
-                      {cidadeAtual?.nome || perfil.cidade || 'Selecione uma cidade'}
-                    </Text>
-                    <Ionicons name="chevron-down" size={20} color="#64748b" />
-                  </TouchableOpacity>
-                </View>
+                <Seletor
+                  rotulo="Cidade"
+                  valor={cidadeAtual?.nome || perfil.cidade}
+                  placeholder="Selecione uma cidade"
+                  disabled={localidades.length === 0}
+                  onPress={() => setTipoSelecao('cidade')}
+                />
 
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>Bairro</Text>
-                  <TouchableOpacity
-                    style={styles.select}
+                <View onLayout={medir('bairro')}>
+                  <Seletor
+                    ref={registrar('bairro')}
+                    rotulo="Bairro"
+                    erro={erroDe('bairro')}
+                    valor={bairrosDisponiveis.find((bairro) => bairro.id === rascunho.bairroId)?.nome ||
+                      perfil.bairro}
+                    placeholder="Selecione um bairro"
                     disabled={!rascunho.cidadeId || bairrosDisponiveis.length === 0}
                     onPress={() => setTipoSelecao('bairro')}
-                  >
-                    <Text
-                      style={rascunho.bairroId ? styles.selectText : styles.placeholder}
-                    >
-                      {bairrosDisponiveis.find((bairro) => bairro.id === rascunho.bairroId)?.nome ||
-                        perfil.bairro || 'Selecione um bairro'}
-                    </Text>
-                    <Ionicons name="chevron-down" size={20} color="#64748b" />
-                  </TouchableOpacity>
+                  />
                 </View>
 
-                {erroPerfil ? (
-                  <View style={styles.errorBanner}>
-                    <Text style={styles.errorBannerText}>{erroPerfil}</Text>
-                  </View>
-                ) : null}
+                <Aviso mensagem={erroPerfil} />
 
                 <TouchableOpacity
                   style={[styles.solidButton, salvandoPerfil && styles.buttonDisabled]}
                   onPress={salvarPerfil}
                   disabled={salvandoPerfil}
+                  accessibilityRole="button"
+                  accessibilityLabel={salvandoPerfil ? 'Salvando informações' : 'Salvar informações'}
+                  accessibilityState={{ disabled: salvandoPerfil, busy: salvandoPerfil }}
                 >
                   {salvandoPerfil ? (
                     <ActivityIndicator size="small" color="#ffffff" />
@@ -449,45 +497,46 @@ export default function PerfilScreen() {
                   style={styles.cancelEditButton}
                   onPress={cancelarEdicao}
                   disabled={salvandoPerfil}
+                  accessibilityRole="button"
                 >
                   <Text style={styles.cancelEditText}>Cancelar edição</Text>
                 </TouchableOpacity>
               </View>
             ) : (
               <View style={styles.infoCard}>
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>Telefone</Text>
-                  <Text style={styles.infoValue}>
-                    {formatarTelefone(perfil.telefone) || 'Não informado'}
-                  </Text>
-                </View>
+                {[
+                  {
+                    rotulo: 'Telefone',
+                    valor: formatarTelefone(perfil.telefone) || 'Não informado',
+                  },
+                  {
+                    rotulo: 'Área de interesse',
+                    valor: AREAS.find((area) => area.value === perfil.areaInteresse)?.label ||
+                      perfil.areaInteresse || 'Não informado',
+                  },
+                  {
+                    rotulo: 'Região cadastrada (cidade e bairro)',
+                    valor: [perfil.cidade, perfil.bairro].filter(Boolean).join(' · ') ||
+                      'Não informado',
+                  },
+                ].map((item) => (
+                  <View
+                    key={item.rotulo}
+                    style={styles.infoGroup}
+                    accessible
+                    accessibilityLabel={`${item.rotulo}: ${item.valor}`}
+                  >
+                    <Text style={styles.infoLabel}>{item.rotulo}</Text>
+                    <Text style={styles.infoValue}>{item.valor}</Text>
+                  </View>
+                ))}
 
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>Área de interesse</Text>
-                  <Text style={styles.infoValue}>
-                    {AREAS.find((area) => area.value === perfil.areaInteresse)?.label ||
-                      perfil.areaInteresse || 'Não informado'}
-                  </Text>
-                </View>
-
-                <View style={styles.infoGroup}>
-                  <Text style={styles.infoLabel}>
-                    Região cadastrada (cidade e bairro)
-                  </Text>
-                  <Text style={styles.infoValue}>
-                    {[perfil.cidade, perfil.bairro].filter(Boolean).join(' · ') ||
-                      'Não informado'}
-                  </Text>
-                </View>
-
-                <TouchableOpacity style={styles.solidButton} onPress={iniciarEdicao}>
+                <TouchableOpacity style={styles.solidButton} onPress={iniciarEdicao} accessibilityRole="button">
                   <Text style={styles.solidButtonText}>Editar informações</Text>
                 </TouchableOpacity>
               </View>
             )}
-            {mensagemPerfil ? (
-              <Text style={styles.successMessage}>{mensagemPerfil}</Text>
-            ) : null}
+            <Aviso tipo="sucesso" mensagem={mensagemPerfil} style={styles.avisoSucesso} />
           </>
         ) : (
           <Text style={styles.infoValue}>
@@ -496,15 +545,12 @@ export default function PerfilScreen() {
         )}
 
 
-        <Text style={styles.sectionTitle}>Currículo (PDF, até 5 MB)</Text>
+        <Text style={styles.sectionTitle} accessibilityRole="header">Currículo (PDF, até 5 MB)</Text>
 
         <View style={styles.curriculoCard}>
 
-          {erroUpload ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{erroUpload}</Text>
-            </View>
-          ) : null}
+          <Aviso mensagem={erroUpload} />
+          <Aviso tipo="sucesso" mensagem={mensagemCurriculo} />
 
           {curriculo && !uploading ? (
             <>
@@ -513,6 +559,8 @@ export default function PerfilScreen() {
                   name="document-text-outline"
                   size={24}
                   color="#0b6643"
+                  importantForAccessibility="no-hide-descendants"
+                  accessibilityElementsHidden
                 />
                 <View style={styles.fileInfo}>
                   <Text style={styles.fileName}>{curriculo.nome}</Text>
@@ -525,13 +573,20 @@ export default function PerfilScreen() {
               <TouchableOpacity
                 style={styles.outlineButton}
                 onPress={selecionarPdf}
+                accessibilityRole="button"
               >
                 <Text style={styles.outlineButtonText}>Substituir PDF</Text>
               </TouchableOpacity>
             </>
           ) : uploading ? (
             <>
-              <View style={styles.fileRow}>
+              <View
+                style={styles.fileRow}
+                accessible
+                accessibilityRole="progressbar"
+                accessibilityLabel="Enviando currículo"
+                accessibilityLiveRegion="polite"
+              >
                 <ActivityIndicator size="small" color="#0b6643" />
                 <View style={styles.fileInfo}>
                   <Text style={styles.fileName}>curriculo.pdf</Text>
@@ -543,20 +598,22 @@ export default function PerfilScreen() {
             <TouchableOpacity
               style={styles.solidButton}
               onPress={selecionarPdf}
+              accessibilityRole="button"
             >
               <Text style={styles.solidButtonText}>Enviar PDF</Text>
             </TouchableOpacity>
           )}
         </View>
 
-<TouchableOpacity
-  style={styles.logoutContainer}
-  onPress={sair}
-  activeOpacity={0.8}
->
-  <Text style={styles.logoutText}>Sair</Text>
-</TouchableOpacity>
-
+        <Aviso mensagem={erroSair} style={styles.avisoSair} />
+        <TouchableOpacity
+          style={styles.logoutContainer}
+          onPress={sair}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+        >
+          <Text style={styles.logoutText}>Sair</Text>
+        </TouchableOpacity>
       </ScrollView>
 
       <Modal
@@ -568,27 +625,45 @@ export default function PerfilScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
+              <Text style={styles.modalTitle} accessibilityRole="header">
                 {tipoSelecao === 'area'
                   ? 'Selecione uma área'
                   : tipoSelecao === 'cidade'
                     ? 'Selecione uma cidade'
                     : 'Selecione um bairro'}
               </Text>
-              <TouchableOpacity onPress={() => setTipoSelecao(null)}>
-                <Ionicons name="close" size={24} color="#111827" />
-              </TouchableOpacity>
+              <BotaoIcone icone="close" rotulo="Fechar" tamanho={24} onPress={() => setTipoSelecao(null)} />
             </View>
             <ScrollView>
-              {opcoesSelecao.map((opcao) => (
-                <TouchableOpacity
-                  key={opcao.value}
-                  style={styles.option}
-                  onPress={() => selecionarOpcao(opcao.value)}
-                >
-                  <Text style={styles.optionText}>{opcao.label}</Text>
-                </TouchableOpacity>
-              ))}
+              {opcoesSelecao.map((opcao) => {
+                const marcada = opcao.value === (tipoSelecao === 'area'
+                  ? rascunho?.areaInteresse
+                  : tipoSelecao === 'cidade'
+                    ? rascunho?.cidadeId
+                    : rascunho?.bairroId);
+
+                return (
+                  <TouchableOpacity
+                    key={opcao.value}
+                    style={styles.option}
+                    onPress={() => selecionarOpcao(opcao.value)}
+                    accessibilityRole="radio"
+                    accessibilityLabel={opcao.label}
+                    accessibilityState={{ checked: marcada }}
+                  >
+                    <Text style={styles.optionText}>{opcao.label}</Text>
+                    {marcada && (
+                      <Ionicons
+                        name="checkmark"
+                        size={20}
+                        color={Cores.primaria}
+                        importantForAccessibility="no-hide-descendants"
+                        accessibilityElementsHidden
+                      />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
               {opcoesSelecao.length === 0 ? (
                 <Text style={styles.emptyOptions}>Nenhuma opção disponível.</Text>
               ) : null}
@@ -614,12 +689,7 @@ const styles = StyleSheet.create({
     borderBottomColor: '#f1f5f9',
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
     backgroundColor: '#f8fafc',
-    justifyContent: 'center',
-    alignItems: 'center',
     marginBottom: 8,
   },
   headerTitle: {
@@ -690,7 +760,7 @@ const styles = StyleSheet.create({
   },
   infoLabel: {
     fontSize: 11,
-    color: '#9ca3af',
+    color: Cores.textoSuave,
     marginBottom: 2,
   },
   infoValue: {
@@ -704,40 +774,12 @@ const styles = StyleSheet.create({
     color: '#111827',
     marginBottom: 16,
   },
-  input: {
-    height: 44,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    color: '#111827',
-    fontSize: 14,
-    backgroundColor: '#ffffff',
-  },
-  select: {
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#ffffff',
-  },
-  selectText: {
-    color: '#111827',
-    fontSize: 14,
-  },
-  placeholder: {
-    color: '#9ca3af',
-    fontSize: 14,
-  },
   buttonDisabled: {
     opacity: 0.7,
   },
   cancelEditButton: {
-    height: 44,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 6,
@@ -746,14 +788,6 @@ const styles = StyleSheet.create({
     color: '#64748b',
     fontSize: 14,
     fontWeight: '600',
-  },
-  successMessage: {
-    color: '#0b6643',
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-    marginTop: -12,
-    marginBottom: 16,
   },
   modalOverlay: {
     flex: 1,
@@ -776,17 +810,23 @@ const styles = StyleSheet.create({
     borderBottomColor: '#f1f5f9',
   },
   modalTitle: {
+    flex: 1,
     fontSize: 16,
     fontWeight: '700',
     color: '#111827',
   },
   option: {
-    minHeight: 48,
-    justifyContent: 'center',
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
   },
   optionText: {
+    flex: 1,
     color: '#111827',
     fontSize: 14,
   },
@@ -812,18 +852,6 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 2,
   },
-  errorBanner: {
-    backgroundColor: '#fee2e2',
-    padding: 10,
-    borderRadius: 10,
-    marginBottom: 12,
-  },
-  errorBannerText: {
-    color: '#b91c1c',
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
   fileRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -844,8 +872,10 @@ const styles = StyleSheet.create({
   },
   outlineButton: {
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    height: 44,
+    borderColor: Cores.borda,
+    minHeight: ALVO_MINIMO,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -857,7 +887,9 @@ const styles = StyleSheet.create({
   },
   solidButton: {
     backgroundColor: '#0b6643',
-    height: 44,
+    minHeight: ALVO_MINIMO,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -867,9 +899,17 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+  avisoSucesso: {
+    marginTop: -12,
+  },
+  avisoSair: {
+    marginTop: 24,
+    marginBottom: 0,
+  },
   logoutContainer: {
     backgroundColor: '#b91c1c',
-    height: 48,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',

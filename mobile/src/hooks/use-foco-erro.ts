@@ -25,13 +25,15 @@ export function useFocoNoErro() {
     [],
   );
 
-  const irPara = useCallback((campo: string) => {
+  /** `dentroDe`: bloco medido que envolve o campo, quando ele não é filho direto. */
+  const irPara = useCallback((campo: string, dentroDe?: string) => {
     // Espera as mensagens serem redesenhadas: erros que somem ou aparecem
     // mudam a posição dos campos.
     setTimeout(() => {
       const y = posicoes.current[campo];
       if (y !== undefined) {
-        rolagem.current?.scrollTo({ y: Math.max(y - 24, 0), animated: true });
+        const base = dentroDe ? posicoes.current[dentroDe] ?? 0 : 0;
+        rolagem.current?.scrollTo({ y: Math.max(base + y - 24, 0), animated: true });
       }
 
       const alvo = alvos.current[campo];

@@ -101,7 +101,7 @@ export default function DetalhesVagaScreen() {
     } catch (error) {
       exibirAlerta(
         'Não foi possível cancelar',
-        error instanceof Error ? error.message : 'Tente novamente mais tarde.',
+        error instanceof ApiError ? error.message : 'Verifique sua conexão e tente de novo.',
       );
     } finally {
       setCancelando(false);
@@ -135,7 +135,6 @@ export default function DetalhesVagaScreen() {
 
   const nomeBairro = typeof vaga?.bairro === 'object' ? vaga?.bairro?.nome : vaga?.bairro;
   const nomeEmpresa = typeof vaga?.empresa === 'object' ? vaga?.empresa?.nome : vaga?.empresaNome;
-  const empresaId = typeof vaga?.empresa === 'object' ? vaga?.empresa?.id : vaga?.empresaId;
 
   const area = rotuloDe(vaga?.area);
   const contrato = rotuloDe(vaga?.contrato || vaga?.tipo_contrato);
@@ -169,10 +168,9 @@ export default function DetalhesVagaScreen() {
           <>
             <Text style={styles.tituloVaga} accessibilityRole="header">{vaga.titulo}</Text>
 
-            <TouchableOpacity
+            <View
               style={styles.empresaLinkBox}
-              onPress={() => empresaId && router.push(`/(candidato)/empresa/${empresaId}` as any)}
-              accessibilityRole="button"
+              accessible
               accessibilityLabel={`Empresa ${nomeEmpresa}, ${nomeBairro}`}
             >
               <View style={styles.avatarBox}>
@@ -186,7 +184,7 @@ export default function DetalhesVagaScreen() {
                   {nomeBairro} {vaga.empresaDistancia ? `· ${vaga.empresaDistancia}` : ''}
                 </Text>
               </View>
-            </TouchableOpacity>
+            </View>
 
             <View style={styles.chipsRow}>
               {[area, contrato, regime, turno].filter(Boolean).map((texto, indice) => (
