@@ -56,7 +56,7 @@ export default function LoginScreen() {
       await AsyncStorage.setItem('@emprego_user_data', JSON.stringify(usuario));
 
       if (perfil === 'empresa') {
-        router.replace('/(empresa)/vagas');
+        router.replace('/(empresa)/(tabs)/vagas');
       } else {
         router.replace('/(candidato)/(tabs)/mapa');
       }

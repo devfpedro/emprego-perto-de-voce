@@ -369,6 +369,7 @@ export default function MapaScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <MapView
         style={StyleSheet.absoluteFill}
+        userInterfaceStyle="light"
         region={regiao}
         onRegionChangeComplete={setRegiao}
         showsUserLocation={!!localizacaoAtual}

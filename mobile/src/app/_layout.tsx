@@ -4,6 +4,7 @@ import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 
 export default function RootLayout() {
   const router = useRouter();
@@ -11,6 +12,8 @@ export default function RootLayout() {
   const [carregando, setCarregando] = useState(true);
 
   const rotaAtual = segments[0];
+  // O login tem topo verde escuro; as demais telas têm cabeçalho claro.
+  const topoEscuro = (segments as string[]).includes('login');
 
   useEffect(() => {
     let ativo = true;
@@ -71,6 +74,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
+      <StatusBar style={topoEscuro ? 'light' : 'dark'} />
       <View style={styles.appContainer}>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="index" />
@@ -80,7 +84,12 @@ export default function RootLayout() {
         </Stack>
 
         {carregando && (
-          <View style={styles.loadingContainer}>
+          <View
+            style={styles.loadingContainer}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Carregando"
+          >
             <ActivityIndicator size="large" color="#0b6643" />
           </View>
         )}
