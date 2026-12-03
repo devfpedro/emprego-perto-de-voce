@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -12,10 +12,18 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AuthService, ApiError } from '../../service/api';
+import Aviso from '@/components/Aviso';
+import BotaoIcone from '@/components/BotaoIcone';
+import Campo from '@/components/Campo';
+import { ALVO_MINIMO, Cores } from '@/constants/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const campoEmail = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const campoSenha = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const [activeTab, setActiveTab] = useState<'entrar' | 'criar'>('entrar');
   const [email, setEmail] = useState('');
@@ -43,7 +51,11 @@ export default function LoginScreen() {
       hasError = true;
     }
 
-    if (hasError) return;
+    if (hasError) {
+      const emailInvalido = !email.trim() || !email.includes('@');
+      (emailInvalido ? campoEmail : campoSenha).current?.focus();
+      return;
+    }
 
     setLoading(true);
 
@@ -82,88 +94,74 @@ export default function LoginScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.headerContainer}>
-        <View style={styles.brandBadge}>
+        <View style={styles.brandBadge} importantForAccessibility="no-hide-descendants">
           <Ionicons name="location-outline" size={20} color="#0b6643" />
         </View>
         <Text style={styles.brandSub}>Emprego Perto de Você</Text>
-        <Text style={styles.title}>Vagas perto de onde você mora.</Text>
+        <Text style={styles.title} accessibilityRole="header">Vagas perto de onde você mora.</Text>
         <Text style={styles.subtitle}>
           Encontre empresas da sua região com vagas abertas, direto no mapa.
         </Text>
       </View>
 
-      <View style={styles.cardContainer}>
-        {erroGeral ? (
-          <View style={styles.alertError}>
-            <Text style={styles.alertErrorText}>{erroGeral}</Text>
-          </View>
-        ) : null}
-
+      <View style={[styles.cardContainer, { paddingBottom: 40 + insets.bottom }]}>
         <View style={styles.segmentContainer}>
-          <TouchableOpacity
-            style={[styles.segmentButton, activeTab === 'entrar' && styles.segmentActive]}
-            onPress={() => handleTabSwitch('entrar')}
-          >
-            <Text style={[styles.segmentText, activeTab === 'entrar' && styles.segmentTextActive]}>
-              Entrar
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.segmentButton, activeTab === 'criar' && styles.segmentActive]}
-            onPress={() => handleTabSwitch('criar')}
-          >
-            <Text style={[styles.segmentText, activeTab === 'criar' && styles.segmentTextActive]}>
-              Criar conta
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>E-mail</Text>
-          <TextInput
-            style={[styles.input, erroEmail && styles.inputError]}
-            placeholder="voce@email.com"
-            placeholderTextColor="#9ca3af"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            value={email}
-            onChangeText={setEmail}
-          />
-          {erroEmail && <Text style={styles.errorText}>Informe um e-mail válido.</Text>}
-        </View>
-
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Senha</Text>
-          <View style={[styles.passwordInputContainer, erroSenha && styles.inputError]}>
-            <TextInput
-              style={styles.passwordInput}
-              placeholder="Sua senha"
-              placeholderTextColor="#9ca3af"
-              secureTextEntry={!mostrarSenha}
-              value={senha}
-              onChangeText={setSenha}
-            />
+          {(['entrar', 'criar'] as const).map((aba) => (
             <TouchableOpacity
-              style={styles.passwordVisibilityButton}
-              onPress={() => setMostrarSenha(!mostrarSenha)}
-              accessibilityRole="button"
-              accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+              key={aba}
+              style={[styles.segmentButton, activeTab === aba && styles.segmentActive]}
+              onPress={() => handleTabSwitch(aba)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeTab === aba }}
             >
-              <Ionicons
-                name={mostrarSenha ? 'eye-off-outline' : 'eye-outline'}
-                size={20}
-                color="#64748b"
-              />
+              <Text style={[styles.segmentText, activeTab === aba && styles.segmentTextActive]}>
+                {aba === 'entrar' ? 'Entrar' : 'Criar conta'}
+              </Text>
             </TouchableOpacity>
-          </View>
-          {erroSenha && <Text style={styles.errorText}>Informe sua senha.</Text>}
+          ))}
         </View>
+
+        <Campo
+          ref={campoEmail}
+          rotulo="E-mail"
+          erro={erroEmail ? 'Informe um e-mail válido.' : undefined}
+          placeholder="voce@email.com"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => campoSenha.current?.focus()}
+          value={email}
+          onChangeText={setEmail}
+        />
+
+        <Campo
+          ref={campoSenha}
+          rotulo="Senha"
+          erro={erroSenha ? 'Informe sua senha.' : undefined}
+          placeholder="Sua senha"
+          secureTextEntry={!mostrarSenha}
+          value={senha}
+          onChangeText={setSenha}
+          acessorio={
+            <BotaoIcone
+              icone={mostrarSenha ? 'eye-off-outline' : 'eye-outline'}
+              rotulo={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+              cor={Cores.textoSuave}
+              onPress={() => setMostrarSenha(!mostrarSenha)}
+            />
+          }
+        />
+
+        <Aviso mensagem={erroGeral} />
 
         <TouchableOpacity
           style={[styles.submitButton, loading && styles.submitButtonLoading]}
           onPress={handleLogin}
           disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel={loading ? 'Entrando' : 'Entrar'}
+          accessibilityState={{ disabled: loading, busy: loading }}
         >
           {loading ? (
             <View style={styles.loadingRow}>
@@ -176,7 +174,14 @@ export default function LoginScreen() {
         </TouchableOpacity>
 
         <View style={styles.privacyBox}>
-          <Ionicons name="lock-closed-outline" size={18} color="#0b6643" style={styles.privacyIcon} />
+          <Ionicons
+            name="lock-closed-outline"
+            size={18}
+            color="#0b6643"
+            style={styles.privacyIcon}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          />
           <Text style={styles.privacyText}>
             Seu endereço nunca é exibido. Usamos só a região aproximada para mostrar vagas.
           </Text>
@@ -194,22 +199,12 @@ const styles = StyleSheet.create({
   title: { fontSize: 28, fontWeight: '800', color: '#ffffff', marginBottom: 12, lineHeight: 34 },
   subtitle: { fontSize: 14, color: '#e5e7eb', lineHeight: 20 },
   cardContainer: { flex: 1, backgroundColor: '#ffffff', borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 24, paddingTop: 24, paddingBottom: 40, minHeight: 500 },
-  alertError: { backgroundColor: '#fee2e2', padding: 12, borderRadius: 8, marginBottom: 16 },
-  alertErrorText: { color: '#b91c1c', fontSize: 14, fontWeight: '500' },
   segmentContainer: { flexDirection: 'row', backgroundColor: '#f3f4f6', borderRadius: 12, padding: 4, marginBottom: 24 },
-  segmentButton: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 8 },
+  segmentButton: { flex: 1, minHeight: ALVO_MINIMO, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   segmentActive: { backgroundColor: '#ffffff', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, elevation: 2 },
-  segmentText: { fontSize: 14, color: '#6b7280', fontWeight: '600' },
+  segmentText: { fontSize: 14, color: Cores.textoSuave, fontWeight: '600' },
   segmentTextActive: { color: '#111827' },
-  inputGroup: { marginBottom: 16 },
-  label: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 6 },
-  input: { height: 48, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 12, paddingHorizontal: 16, fontSize: 14, color: '#111827', backgroundColor: '#ffffff' },
-  passwordInputContainer: { height: 48, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 12, paddingRight: 8, flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff' },
-  passwordInput: { flex: 1, height: 48, paddingHorizontal: 16, fontSize: 14, color: '#111827' },
-  passwordVisibilityButton: { padding: 8 },
-  inputError: { borderColor: '#ef4444' },
-  errorText: { color: '#ef4444', fontSize: 12, marginTop: 4 },
-  submitButton: { backgroundColor: '#0b6643', height: 48, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 8, marginBottom: 20 },
+  submitButton: { backgroundColor: '#0b6643', minHeight: ALVO_MINIMO, paddingVertical: 10, borderRadius: 12, justifyContent: 'center', alignItems: 'center', marginTop: 8, marginBottom: 20 },
   submitButtonLoading: { opacity: 0.9 },
   loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   submitButtonText: { color: '#ffffff', fontSize: 16, fontWeight: '700' },

@@ -6,9 +6,11 @@ import {
   Text,
   TextInput,
   TextInputProps,
+  TouchableOpacity,
   View,
   ViewStyle,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { ALVO_MINIMO, Cores } from '@/constants/theme';
 
 type CampoProps = TextInputProps & {
@@ -61,6 +63,52 @@ export default function Campo({
   );
 }
 
+type SeletorProps = {
+  rotulo: string;
+  valor?: string;
+  placeholder: string;
+  onPress: () => void;
+  erro?: string;
+  disabled?: boolean;
+  ref?: React.ComponentProps<typeof TouchableOpacity>['ref'];
+};
+
+/** Campo que abre uma lista de opções. Lido como "rótulo: valor, botão". */
+export function Seletor({ rotulo, valor, placeholder, onPress, erro, disabled, ref }: SeletorProps) {
+  const nome = `${rotulo}: ${valor || placeholder}`;
+
+  return (
+    <View style={styles.grupo}>
+      <Text style={styles.rotulo} importantForAccessibility="no" accessibilityElementsHidden>
+        {rotulo}
+      </Text>
+
+      <TouchableOpacity
+        ref={ref}
+        style={[styles.caixa, styles.seletor, erro ? styles.caixaErro : null]}
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityLabel={erro ? `${nome}. Erro: ${erro}` : nome}
+        accessibilityState={{ disabled }}
+      >
+        <Text style={[styles.seletorTexto, !valor && styles.seletorVazio]}>{valor || placeholder}</Text>
+        <Ionicons
+          name="chevron-down"
+          size={20}
+          color={Cores.textoSuave}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        />
+      </TouchableOpacity>
+
+      <View accessibilityLiveRegion="polite" collapsable={false}>
+        {erro ? <Text style={styles.erro}>{erro}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   grupo: { marginBottom: 16 },
   rotulo: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 6 },
@@ -84,4 +132,7 @@ const styles = StyleSheet.create({
   },
   entradaMultilinha: { minHeight: 100, textAlignVertical: 'top' },
   erro: { color: Cores.erro, fontSize: 12, marginTop: 4 },
+  seletor: { justifyContent: 'space-between', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
+  seletorTexto: { flex: 1, fontSize: 14, color: Cores.texto },
+  seletorVazio: { color: Cores.placeholder },
 });
