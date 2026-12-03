@@ -1,4 +1,3 @@
-
 import React, { useCallback, useState } from 'react';
 import {
   View,
@@ -7,18 +6,25 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiService } from '../../../service/api';
+import Aviso from '@/components/Aviso';
+import { rotuloDe } from '@/constants/rotulos';
+import { ALVO_MINIMO, Cores } from '@/constants/theme';
 
 export default function VagasScreen() {
   const router = useRouter();
   const [vagas, setVagas] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saindo, setSaindo] = useState(false);
+  const [erro, setErro] = useState('');
+  const [erroSair, setErroSair] = useState('');
+  const fonteGrande = useWindowDimensions().fontScale >= 1.3;
 
   useFocusEffect(
     useCallback(() => {
@@ -29,6 +35,7 @@ export default function VagasScreen() {
   async function carregarVagasEmpresa() {
     try {
       setLoading(true);
+      setErro('');
 
       const response = await ApiService.get('/empresa/vagas');
 
@@ -39,6 +46,7 @@ export default function VagasScreen() {
       );
     } catch (error) {
       console.error('Erro ao carregar vagas:', error);
+      setErro('Não foi possível carregar suas vagas. Verifique sua conexão.');
     } finally {
       setLoading(false);
     }
@@ -48,6 +56,7 @@ export default function VagasScreen() {
     if (saindo) return;
 
     setSaindo(true);
+    setErroSair('');
     try {
       await AsyncStorage.multiRemove([
         '@emprego_token',
@@ -57,6 +66,7 @@ export default function VagasScreen() {
       router.replace('/(auth)/login' as any);
     } catch (error) {
       console.error('Erro ao sair da conta:', error);
+      setErroSair('Não foi possível sair da conta. Tente de novo.');
       setSaindo(false);
     }
   }
@@ -81,7 +91,7 @@ export default function VagasScreen() {
         return {
           label: 'Encerrada',
           bg: '#f1f5f9',
-          color: '#64748b',
+          color: '#475569',
         };
 
       case 'cancelada':
@@ -107,7 +117,7 @@ export default function VagasScreen() {
     >
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
-          <Text style={styles.title}>
+          <Text style={styles.title} accessibilityRole="header">
             Painel de Vagas da Empresa
           </Text>
 
@@ -118,12 +128,19 @@ export default function VagasScreen() {
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Sair da conta"
+            accessibilityState={{ disabled: saindo, busy: saindo }}
           >
             {saindo ? (
               <ActivityIndicator size="small" color="#64748b" />
             ) : (
               <>
-                <Ionicons name="log-out-outline" size={18} color="#64748b" />
+                <Ionicons
+                  name="log-out-outline"
+                  size={18}
+                  color="#64748b"
+                  importantForAccessibility="no-hide-descendants"
+                  accessibilityElementsHidden
+                />
                 <Text style={styles.logoutButtonText}>Sair</Text>
               </>
             )}
@@ -136,11 +153,15 @@ export default function VagasScreen() {
             router.push('/(empresa)/publicar-vaga' as any)
           }
           activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Nova vaga"
         >
           <Ionicons
             name="add"
             size={20}
             color="#ffffff"
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
           />
 
           <Text style={styles.addButtonText}>
@@ -154,60 +175,59 @@ export default function VagasScreen() {
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}
       >
+        <Aviso mensagem={erroSair} />
+        <Aviso mensagem={loading ? '' : erro} onAcao={carregarVagasEmpresa} />
+
         {loading ? (
-          <View style={styles.centered}>
+          <View style={styles.centered} accessible accessibilityRole="progressbar" accessibilityLabel="Carregando vagas">
             <ActivityIndicator
               size="large"
               color="#0b6643"
             />
           </View>
-        ) : vagas.length === 0 ? (
+        ) : vagas.length === 0 ? (erro ? null : (
           <View style={styles.emptyCard}>
             <Ionicons
               name="briefcase-outline"
               size={36}
               color="#9ca3af"
               style={{ marginBottom: 8 }}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
             />
 
             <Text style={styles.emptyText}>
               Nenhuma vaga cadastrada pela sua empresa ainda.
             </Text>
           </View>
-        ) : (
+        )) : (
           vagas.map((vaga) => {
             const statusInfo = formatarStatus(vaga.status);
+            const meta = [
+              rotuloDe(vaga.contrato),
+              rotuloDe(vaga.turno),
+              vaga.salario ? `R$ ${vaga.salario}` : 'A combinar',
+            ].filter(Boolean);
 
             return (
               <TouchableOpacity
                 key={vaga.id}
-                style={styles.vagaCard}
+                style={[styles.vagaCard, fonteGrande && styles.vagaCardEmpilhado]}
+                accessibilityRole="button"
+                accessibilityLabel={`${vaga.titulo}, ${meta.join(', ')}, Status: ${statusInfo.label}`}
+                accessibilityHint="Abre a edição da vaga"
                 onPress={() =>
                   router.push(`/(empresa)/vaga/${vaga.id}` as any)
                 }
                 activeOpacity={0.7}
               >
-                <View style={styles.vagaInfo}>
-                  <Text
-                    style={styles.vagaTitle}
-                    numberOfLines={2}
-                  >
+                <View style={[styles.vagaInfo, fonteGrande && styles.vagaInfoEmpilhado]}>
+                  <Text style={styles.vagaTitle} numberOfLines={fonteGrande ? undefined : 2}>
                     {vaga.titulo}
                   </Text>
 
-                  <Text
-                    style={styles.vagaMeta}
-                    numberOfLines={2}
-                  >
-                    {[
-                      vaga.contrato,
-                      vaga.turno,
-                      vaga.salario
-                        ? `R$ ${vaga.salario}`
-                        : 'A combinar',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                  <Text style={styles.vagaMeta} numberOfLines={fonteGrande ? undefined : 2}>
+                    {meta.join(' · ')}
                   </Text>
                 </View>
 
@@ -232,6 +252,8 @@ export default function VagasScreen() {
                     name="chevron-forward"
                     size={18}
                     color="#9ca3af"
+                    importantForAccessibility="no-hide-descendants"
+                    accessibilityElementsHidden
                   />
                 </View>
               </TouchableOpacity>
@@ -261,6 +283,7 @@ const styles = StyleSheet.create({
   },
   headerTopRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
@@ -272,15 +295,17 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   logoutButton: {
-    minHeight: 40,
+    minHeight: ALVO_MINIMO,
+    minWidth: ALVO_MINIMO,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
+    borderColor: Cores.borda,
     backgroundColor: '#ffffff',
   },
   logoutButtonText: {
@@ -290,6 +315,7 @@ const styles = StyleSheet.create({
   },
   addButton: {
     alignSelf: 'flex-start',
+    minHeight: ALVO_MINIMO,
     backgroundColor: '#0b6643',
     flexDirection: 'row',
     alignItems: 'center',
@@ -350,6 +376,15 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04,
     shadowRadius: 4,
     elevation: 2,
+  },
+  vagaCardEmpilhado: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 8,
+  },
+  vagaInfoEmpilhado: {
+    flex: 0,
+    marginRight: 0,
   },
   vagaInfo: {
     flex: 1,

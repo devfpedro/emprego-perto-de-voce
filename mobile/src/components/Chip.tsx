@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleProp, StyleSheet, Text, TextStyle, TouchableOpacity, ViewStyle } from 'react-native';
+import { StyleProp, StyleSheet, Text, TextStyle, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ALVO_MINIMO, Cores } from '@/constants/theme';
 
@@ -53,7 +53,47 @@ export default function Chip({
   );
 }
 
+type GrupoChipsProps<T extends string | number> = {
+  rotulo: string;
+  opcoes: { label: string; value: T }[];
+  valor: T | null;
+  onChange: (valor: T) => void;
+  erro?: string;
+};
+
+/** Opções de escolha única que quebram em linhas: nenhuma fica fora da tela. */
+export function GrupoChips<T extends string | number>({
+  rotulo,
+  opcoes,
+  valor,
+  onChange,
+  erro,
+}: GrupoChipsProps<T>) {
+  return (
+    <View style={styles.grupo}>
+      <Text style={styles.rotuloGrupo}>{rotulo}</Text>
+      <View style={styles.linha} accessibilityRole="radiogroup">
+        {opcoes.map((opcao) => (
+          <Chip
+            key={opcao.value}
+            rotulo={opcao.label}
+            selecionado={valor === opcao.value}
+            onPress={() => onChange(opcao.value)}
+          />
+        ))}
+      </View>
+      <View accessibilityLiveRegion="polite" collapsable={false}>
+        {erro ? <Text style={styles.erro}>{erro}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  grupo: { marginBottom: 16 },
+  rotuloGrupo: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 6 },
+  linha: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  erro: { color: Cores.erro, fontSize: 12, marginTop: 4 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -61,6 +101,7 @@ const styles = StyleSheet.create({
     gap: 6,
     minHeight: ALVO_MINIMO,
     minWidth: ALVO_MINIMO,
+    maxWidth: '100%',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 24,
@@ -69,6 +110,6 @@ const styles = StyleSheet.create({
     backgroundColor: Cores.fundo,
   },
   chipSelecionado: { backgroundColor: Cores.primariaClara, borderColor: Cores.primaria },
-  texto: { fontSize: 13, fontWeight: '600', color: Cores.textoSecundario },
+  texto: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: Cores.textoSecundario },
   textoSelecionado: { color: Cores.primaria },
 });
