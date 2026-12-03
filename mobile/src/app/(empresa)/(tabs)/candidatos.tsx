@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -7,9 +6,21 @@ import {
   ScrollView,
   StyleSheet,
   Linking,
+  Alert,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ApiService } from '../../../service/api';
+import { ApiError, ApiService } from '../../../service/api';
+import Aviso from '@/components/Aviso';
+import Chip from '@/components/Chip';
+import { ALVO_MINIMO, Cores, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
+
+const OPCOES_STATUS = [
+  { label: 'Enviada', val: 'enviada' },
+  { label: 'Em análise', val: 'em_analise' },
+  { label: 'Entrevista', val: 'entrevista' },
+  { label: 'Rejeitada', val: 'rejeitada' },
+];
 
 export default function EmpresaCandidatosScreen() {
   const [loading, setLoading] = useState(true);
@@ -19,6 +30,11 @@ export default function EmpresaCandidatosScreen() {
   const [vagasDisponiveis, setVagasDisponiveis] = useState<any[]>([]);
   const [vagaSelecionada, setVagaSelecionada] = useState('todas');
   const [statusSelecionado, setStatusSelecionado] = useState('todos');
+  const [erroCarga, setErroCarga] = useState('');
+  const [erroRejeitadas, setErroRejeitadas] = useState('');
+  const [tentativa, setTentativa] = useState(0);
+  const [retorno, setRetorno] = useState<{ tipo: 'sucesso' | 'erro'; mensagem: string } | null>(null);
+  const fonteGrande = useWindowDimensions().fontScale >= 1.3;
 
   useEffect(() => {
     carregarDados();
@@ -30,6 +46,7 @@ export default function EmpresaCandidatosScreen() {
     if (statusSelecionado === 'rejeitada') {
       async function carregarRejeitadas() {
         setLoadingRejeitadas(true);
+        setErroRejeitadas('');
         const filtroVaga = vagaSelecionada === 'todas'
           ? ''
           : `&vagaId=${encodeURIComponent(vagaSelecionada)}`;
@@ -46,7 +63,10 @@ export default function EmpresaCandidatosScreen() {
           }
         } catch (error) {
           console.error('Erro ao carregar candidaturas rejeitadas:', error);
-          if (ativo) setCandidaturasRejeitadas([]);
+          if (ativo) {
+            setCandidaturasRejeitadas([]);
+            setErroRejeitadas('Não foi possível carregar as candidaturas rejeitadas. Verifique sua conexão.');
+          }
         } finally {
           if (ativo) setLoadingRejeitadas(false);
         }
@@ -60,11 +80,12 @@ export default function EmpresaCandidatosScreen() {
     return () => {
       ativo = false;
     };
-  }, [statusSelecionado, vagaSelecionada]);
+  }, [statusSelecionado, vagaSelecionada, tentativa]);
 
   async function carregarDados() {
     try {
       setLoading(true);
+      setErroCarga('');
 
       const [resCandidaturas, resVagas] = await Promise.all([
         ApiService.get('/empresa/candidaturas'),
@@ -84,6 +105,7 @@ export default function EmpresaCandidatosScreen() {
       );
     } catch (error) {
       console.error('Erro ao carregar candidatos:', error);
+      setErroCarga('Não foi possível carregar os candidatos. Verifique sua conexão.');
     } finally {
       setLoading(false);
     }
@@ -91,9 +113,11 @@ export default function EmpresaCandidatosScreen() {
 
   async function atualizarStatus(
     candidaturaId: number,
-    novoStatus: string
+    novoStatus: string,
+    nome: string
   ) {
     try {
+      setRetorno(null);
       await ApiService.patch(
         `/candidaturas/${candidaturaId}/status`,
         {
@@ -110,19 +134,61 @@ export default function EmpresaCandidatosScreen() {
                 : item
             )
       );
+      const rotulo = OPCOES_STATUS.find((opcao) => opcao.val === novoStatus)?.label;
+      setRetorno({
+        tipo: 'sucesso',
+        mensagem: novoStatus === 'rejeitada'
+          ? `Candidatura de ${nome} rejeitada.`
+          : `Status de ${nome} alterado para ${rotulo}.`,
+      });
     } catch (error) {
       console.error('Erro ao atualizar status:', error);
+      setRetorno({
+        tipo: 'erro',
+        mensagem: error instanceof ApiError
+          ? error.message
+          : `Não foi possível alterar o status de ${nome}. Verifique sua conexão e tente de novo.`,
+      });
     }
   }
 
-  function abrirCurriculo(url: string) {
+  /** Rejeitar tira o candidato da lista, por isso pede confirmação. */
+  function escolherStatus(
+    candidaturaId: number,
+    novoStatus: string,
+    nome: string,
+    vaga: string
+  ) {
+    if (novoStatus !== 'rejeitada') {
+      void atualizarStatus(candidaturaId, novoStatus, nome);
+      return;
+    }
+
+    Alert.alert(
+      'Rejeitar candidatura',
+      `Rejeitar a candidatura de ${nome} para ${vaga}?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Rejeitar',
+          style: 'destructive',
+          onPress: () => { void atualizarStatus(candidaturaId, novoStatus, nome); },
+        },
+      ],
+      { cancelable: true },
+    );
+  }
+
+  function abrirCurriculo(url: string, nome: string) {
     if (!url) return;
+    setRetorno(null);
 
     const formattedUrl = ApiService.resolveUrl(url);
 
-    Linking.openURL(formattedUrl).catch((error) =>
-      console.error('Erro ao abrir currículo:', error)
-    );
+    Linking.openURL(formattedUrl).catch((error) => {
+      console.error('Erro ao abrir currículo:', error);
+      setRetorno({ tipo: 'erro', mensagem: `Não foi possível abrir o currículo de ${nome}.` });
+    });
   }
 
   const listaCandidaturas = statusSelecionado === 'rejeitada'
@@ -141,10 +207,22 @@ export default function EmpresaCandidatosScreen() {
     return matchVaga && matchStatus;
   });
 
-  const semResultados =
-    !loading && !loadingRejeitadas && candidaturasFiltradas.length === 0;
-
   const carregandoLista = loading || loadingRejeitadas;
+  const erroLista = erroCarga || (statusSelecionado === 'rejeitada' ? erroRejeitadas : '');
+
+  const semResultados =
+    !carregandoLista && !erroLista && candidaturasFiltradas.length === 0;
+
+  /** Trocar de filtro descarta o retorno da ação anterior. */
+  function filtrar(aplicar: (valor: string) => void, valor: string) {
+    setRetorno(null);
+    aplicar(valor);
+  }
+
+  function tentarDeNovo() {
+    void carregarDados();
+    setTentativa((n) => n + 1);
+  }
 
   const statusDisponiveis = [
     { label: 'Todos', value: 'todos' },
@@ -157,110 +235,71 @@ export default function EmpresaCandidatosScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Candidatos</Text>
-
-        <View style={styles.filterGroup}>
-          <Text style={styles.filterLabel}>Vaga</Text>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterRow}
-          >
-            <TouchableOpacity
-              style={[
-                styles.filterChip,
-                vagaSelecionada === 'todas' &&
-                  styles.filterChipActive,
-              ]}
-              onPress={() => setVagaSelecionada('todas')}
-              activeOpacity={0.7}
-            >
-              <Text
-                style={[
-                  styles.filterChipText,
-                  vagaSelecionada === 'todas' &&
-                    styles.filterChipTextActive,
-                ]}
-              >
-                Todas as vagas
-              </Text>
-            </TouchableOpacity>
-
-            {vagasDisponiveis.map((vaga) => (
-              <TouchableOpacity
-                key={vaga.id}
-                style={[
-                  styles.filterChip,
-                  String(vagaSelecionada) === String(vaga.id) &&
-                    styles.filterChipActive,
-                ]}
-                onPress={() => setVagaSelecionada(String(vaga.id))}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    String(vagaSelecionada) === String(vaga.id) &&
-                      styles.filterChipTextActive,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {vaga.titulo}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-
-        <View style={styles.filterGroup}>
-          <Text style={styles.filterLabel}>
-            Status da candidatura
-          </Text>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterRow}
-          >
-            {statusDisponiveis.map((status) => (
-              <TouchableOpacity
-                key={status.value}
-                style={[
-                  styles.filterChip,
-                  statusSelecionado === status.value &&
-                    styles.filterChipActive,
-                ]}
-                onPress={() => setStatusSelecionado(status.value)}
-                activeOpacity={0.7}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    statusSelecionado === status.value &&
-                      styles.filterChipTextActive,
-                  ]}
-                >
-                  {status.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
+        <Text style={styles.headerTitle} accessibilityRole="header">Candidatos</Text>
       </View>
+
+      {/* Fora da rolagem: o retorno fica visível mesmo no fim da lista. */}
+      <Aviso
+        tipo={retorno?.tipo ?? 'sucesso'}
+        mensagem={retorno?.mensagem}
+        style={styles.avisoRetorno}
+      />
 
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollBody}
         showsVerticalScrollIndicator={false}
       >
+        {/* Os filtros rolam com a lista: quebrados em linhas, não cabem num cabeçalho fixo. */}
+        <View style={styles.filtros}>
+          <View style={styles.filterGroup}>
+            <Text style={styles.filterLabel}>Vaga</Text>
+
+            <View style={styles.filterRow} accessibilityRole="radiogroup">
+              {[{ id: 'todas', titulo: 'Todas as vagas' }, ...vagasDisponiveis].map((vaga) => (
+                <Chip
+                  key={vaga.id}
+                  rotulo={vaga.titulo}
+                  selecionado={String(vagaSelecionada) === String(vaga.id)}
+                  onPress={() => filtrar(setVagaSelecionada, String(vaga.id))}
+                />
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.filterGroup}>
+            <Text style={styles.filterLabel}>
+              Status da candidatura
+            </Text>
+
+            <View style={styles.filterRow} accessibilityRole="tablist">
+              {statusDisponiveis.map((status) => (
+                <Chip
+                  key={status.value}
+                  tipo="aba"
+                  rotulo={status.label}
+                  selecionado={statusSelecionado === status.value}
+                  onPress={() => filtrar(setStatusSelecionado, status.value)}
+                />
+              ))}
+            </View>
+          </View>
+        </View>
+
+        <Aviso mensagem={carregandoLista ? '' : erroLista} onAcao={tentarDeNovo} />
+
         {carregandoLista ? (
-          <View style={styles.skeletonList}>
+          <View
+            style={styles.skeletonList}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Carregando candidatos"
+          >
             <View style={styles.skeletonCard} />
             <View style={styles.skeletonCard} />
           </View>
         ) : semResultados ? (
-          <View style={styles.emptyCard}>
+          <View style={styles.emptyCard} accessibilityLiveRegion="polite">
             <Text style={styles.emptyText}>
               {statusSelecionado === 'rejeitada'
                 ? 'Nenhuma candidatura rejeitada para os filtros selecionados.'
@@ -293,18 +332,21 @@ export default function EmpresaCandidatosScreen() {
 
             return (
               <View key={item.id} style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <View style={styles.avatarBox}>
-                    <Text style={styles.avatarText}>
-                      {iniciais}
-                    </Text>
-                  </View>
+                <View
+                  style={styles.cardHeader}
+                  accessible
+                  accessibilityLabel={`${nomeCandidato}, ${tituloVaga}, ${bairro}, ${dataStr}`}
+                >
+                  {!fonteGrande && (
+                    <View style={styles.avatarBox}>
+                      <Text style={styles.avatarText} maxFontSizeMultiplier={ESCALA_MAXIMA_FIXOS}>
+                        {iniciais}
+                      </Text>
+                    </View>
+                  )}
 
                   <View style={styles.candidatoInfo}>
-                    <Text
-                      style={styles.cardName}
-                      numberOfLines={2}
-                    >
+                    <Text style={styles.cardName}>
                       {nomeCandidato}
                     </Text>
 
@@ -317,58 +359,28 @@ export default function EmpresaCandidatosScreen() {
                 {item.status === 'rejeitada' ? (
                   <View style={styles.statusActionRow}>
                     <View
-                      style={[
-                        styles.statusOptionChip,
-                        styles.statusOptionChipRejected,
-                      ]}
+                      style={styles.statusRejeitado}
+                      accessible
+                      accessibilityLabel={`Status de ${nomeCandidato}: Rejeitada`}
                     >
-                      <Text
-                        style={[
-                          styles.statusOptionText,
-                          styles.statusOptionTextRejected,
-                        ]}
-                      >
+                      <Text style={styles.statusRejeitadoTexto}>
                         Rejeitada
                       </Text>
                     </View>
                   </View>
                 ) : (
-                  <View style={styles.statusActionRow}>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.statusOptions}
-                    >
-                      {[
-                        { label: 'Enviada', val: 'enviada' },
-                        { label: 'Em análise', val: 'em_analise' },
-                        { label: 'Entrevista', val: 'entrevista' },
-                        { label: 'Rejeitada', val: 'rejeitada' },
-                      ].map((status) => (
-                        <TouchableOpacity
-                          key={status.val}
-                          style={[
-                            styles.statusOptionChip,
-                            item.status === status.val &&
-                              styles.statusOptionChipActive,
-                          ]}
-                          onPress={() =>
-                            atualizarStatus(item.id, status.val)
-                          }
-                          activeOpacity={0.7}
-                        >
-                          <Text
-                            style={[
-                              styles.statusOptionText,
-                              item.status === status.val &&
-                                styles.statusOptionTextActive,
-                            ]}
-                          >
-                            {status.label}
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
+                  <View style={[styles.statusActionRow, styles.statusOptions]} accessibilityRole="radiogroup">
+                    {OPCOES_STATUS.map((status) => (
+                      <Chip
+                        key={status.val}
+                        rotulo={status.label}
+                        rotuloAcessivel={`Marcar ${nomeCandidato} como ${status.label}`}
+                        selecionado={item.status === status.val}
+                        onPress={() =>
+                          escolherStatus(item.id, status.val, nomeCandidato, tituloVaga)
+                        }
+                      />
+                    ))}
                   </View>
                 )}
 
@@ -376,15 +388,21 @@ export default function EmpresaCandidatosScreen() {
                   temCurriculo ? (
                     <TouchableOpacity
                       style={styles.pdfButton}
-                      onPress={() => abrirCurriculo(curriculoUrl)}
+                      onPress={() => abrirCurriculo(curriculoUrl, nomeCandidato)}
                       activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ver PDF do currículo de ${nomeCandidato}`}
                     >
                       <Text style={styles.pdfButtonText}>
                         Ver PDF
                       </Text>
                     </TouchableOpacity>
                   ) : (
-                    <View style={styles.semCurriculoBox}>
+                    <View
+                      style={styles.semCurriculoBox}
+                      accessible
+                      accessibilityLabel={`${nomeCandidato}: sem currículo`}
+                    >
                       <Text style={styles.semCurriculoText}>
                         Sem currículo
                       </Text>
@@ -421,7 +439,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '800',
     color: '#111827',
-    marginBottom: 12,
   },
 
   filterGroup: {
@@ -437,33 +454,47 @@ const styles = StyleSheet.create({
   },
 
   filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
-    paddingRight: 8,
   },
 
-  filterChip: {
-    backgroundColor: '#f1f5f9',
+
+
+
+
+  avisoRetorno: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    marginBottom: 0,
+  },
+
+  filtros: {
+    marginHorizontal: -16,
+    marginTop: -16,
+    marginBottom: 16,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 4,
+    backgroundColor: '#ffffff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+
+  statusRejeitado: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#fef2f2',
+    borderColor: '#dc2626',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 16,
-    flexShrink: 0,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
 
-  filterChipActive: {
-    backgroundColor: '#e6f4ea',
-    borderColor: '#0b6643',
-  },
-
-  filterChipText: {
+  statusRejeitadoTexto: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#4b5563',
-  },
-
-  filterChipTextActive: {
-    color: '#0b6643',
+    color: Cores.erro,
   },
 
   scroll: {
@@ -574,49 +605,23 @@ const styles = StyleSheet.create({
   },
 
   statusOptions: {
-    gap: 6,
-    paddingRight: 4,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
 
-  statusOptionChip: {
-    backgroundColor: '#f1f5f9',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    flexShrink: 0,
-  },
 
-  statusOptionChipActive: {
-    backgroundColor: '#e6f4ea',
-    borderColor: '#0b6643',
-  },
 
-  statusOptionChipRejected: {
-    backgroundColor: '#fef2f2',
-    borderColor: '#dc2626',
-  },
 
-  statusOptionText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#64748b',
-  },
 
-  statusOptionTextActive: {
-    color: '#0b6643',
-  },
 
-  statusOptionTextRejected: {
-    color: '#b91c1c',
-  },
 
   pdfButton: {
     width: '100%',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    height: 40,
+    borderColor: Cores.borda,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
     borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
@@ -631,7 +636,8 @@ const styles = StyleSheet.create({
 
   semCurriculoBox: {
     width: '100%',
-    height: 40,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
     borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
@@ -641,6 +647,6 @@ const styles = StyleSheet.create({
   semCurriculoText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#9ca3af',
+    color: Cores.textoSecundario,
   },
 });

@@ -63,3 +63,26 @@ export const Spacing = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
+
+/**
+ * Cores do app com contraste verificado: texto >= 4,5:1 sobre os fundos claros
+ * usados nas telas; bordas e ícones de controle >= 3:1.
+ */
+export const Cores = {
+  primaria: '#0b6643',
+  primariaClara: '#e6f4ea',
+  fundo: '#ffffff',
+  texto: '#111827',
+  textoSecundario: '#4b5563',
+  textoSuave: '#5b6472',
+  placeholder: '#5b6472',
+  borda: '#868e9c',
+  erro: '#b91c1c',
+  erroClaro: '#fee2e2',
+} as const;
+
+/** Tamanho mínimo de alvo de toque, em dp. */
+export const ALVO_MINIMO = 48;
+
+/** Limite de escala usado apenas em barra de abas, marcadores e avatares. */
+export const ESCALA_MAXIMA_FIXOS = 1.3;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -7,25 +7,91 @@ import {
   Modal,
   ScrollView,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import BotaoIcone from '@/components/BotaoIcone';
+import Chip from '@/components/Chip';
+import { ALVO_MINIMO, Cores } from '@/constants/theme';
+
+export type FiltrosAplicados = {
+  areasSelecionadas: string[];
+  contratosSelecionados: string[];
+  distancia: number;
+  tipoVisualizacao: string;
+};
+
+export type FiltrosRascunho = {
+  areasSelecionadas: string[];
+  contratosSelecionados: string[];
+  distancia: number;
+};
 
 interface ModalFiltrosProps {
   visible: boolean;
   onClose: () => void;
   onApply: (filtros: any) => void;
+  /** Filtros que o mapa está usando: é com eles que o modal abre. */
+  atuais: FiltrosAplicados;
+  /** Estado inicial do mapa, restaurado por "Limpar". */
+  iniciais: FiltrosAplicados;
+  /** Quantas vagas o rascunho atual mostraria. */
+  contar: (filtros: FiltrosRascunho) => Promise<number>;
 }
 
 const AREAS_ATUACAO = ['Alimentação', 'Comércio', 'Saúde', 'Serviços Gerais', 'Educação'];
 const TIPOS_CONTRATO = ['CLT', 'Meio Período', 'Temporário', 'Estágio'];
+const DISTANCIAS_KM = [1, 2, 5, 10];
 
-export default function ModalFiltros({ visible, onClose, onApply }: ModalFiltrosProps) {
-  const [tipoVisualizacao, setTipoVisualizacao] = useState<'Vagas' | 'Empresas'>('Vagas');
-  const [areasSelecionadas, setAreasSelecionadas] = useState<string[]>(['Alimentação']);
-  const [distancia, setDistancia] = useState(2); // em km
-  const [contratosSelecionados, setContratosSelecionados] = useState<string[]>([]);
-  
-  const totalResultados = 12; 
-  const temResultados = totalResultados > 0;
+export default function ModalFiltros({ visible, onClose, onApply, atuais, iniciais, contar }: ModalFiltrosProps) {
+  const insets = useSafeAreaInsets();
+  const [tipoVisualizacao, setTipoVisualizacao] = useState(atuais.tipoVisualizacao);
+  const [areasSelecionadas, setAreasSelecionadas] = useState(atuais.areasSelecionadas);
+  const [distancia, setDistancia] = useState(atuais.distancia);
+  const [contratosSelecionados, setContratosSelecionados] = useState(atuais.contratosSelecionados);
+  const [contagem, setContagem] = useState<{ chave: string; total: number | null }>();
+
+  function carregarRascunho(filtros: FiltrosAplicados) {
+    setTipoVisualizacao(filtros.tipoVisualizacao);
+    setAreasSelecionadas(filtros.areasSelecionadas);
+    setDistancia(filtros.distancia);
+    setContratosSelecionados(filtros.contratosSelecionados);
+  }
+
+  // A cada abertura, o rascunho parte do que o mapa está usando.
+  const [estavaAberto, setEstavaAberto] = useState(visible);
+  if (visible !== estavaAberto) {
+    setEstavaAberto(visible);
+    if (visible) {
+      carregarRascunho(atuais);
+      setContagem(undefined);
+    }
+  }
+
+  // O resultado guarda a chave do rascunho, para não exibir contagem antiga.
+  const chave = JSON.stringify([distancia, areasSelecionadas, contratosSelecionados]);
+
+  useEffect(() => {
+    if (!visible) return;
+    let ativo = true;
+
+    contar({ areasSelecionadas, contratosSelecionados, distancia })
+      .then((total) => ativo && setContagem({ chave, total }))
+      .catch(() => ativo && setContagem({ chave, total: null }));
+
+    return () => {
+      ativo = false;
+    };
+  }, [visible, chave, areasSelecionadas, contratosSelecionados, distancia, contar]);
+
+  // undefined: calculando; null: não foi possível contar.
+  const total = contagem?.chave === chave ? contagem.total : undefined;
+  const podeAplicar = total !== undefined && total !== 0;
+
+  function textoDoBotao() {
+    if (total === undefined) return 'Calculando vagas...';
+    if (total === null) return 'Mostrar vagas';
+    if (total === 0) return 'Nenhuma vaga encontrada';
+    return total === 1 ? 'Mostrar 1 vaga' : `Mostrar ${total} vagas`;
+  }
 
   function toggleArea(area: string) {
     if (areasSelecionadas.includes(area)) {
@@ -44,97 +110,89 @@ export default function ModalFiltros({ visible, onClose, onApply }: ModalFiltros
   }
 
   function handleLimpar() {
-    setAreasSelecionadas([]);
-    setDistancia(5);
-    setContratosSelecionados([]);
+    carregarRascunho(iniciais);
   }
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={true}>
+    <Modal visible={visible} animationType="slide" transparent={true} onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
-        <View style={styles.modalContent}>
-          
+        <View style={[styles.modalContent, { paddingBottom: insets.bottom }]} accessibilityViewIsModal>
+
           {/* Pílula indicadora de arraste */}
           <View style={styles.dragHandle} />
 
           {/* Cabeçalho */}
           <View style={styles.headerRow}>
-            <Text style={styles.title}>Filtros</Text>
+            <Text style={styles.title} accessibilityRole="header">Filtros</Text>
             <View style={styles.headerRight}>
-              <TouchableOpacity onPress={handleLimpar}>
+              <TouchableOpacity
+                style={styles.clearButton}
+                onPress={handleLimpar}
+                accessibilityRole="button"
+                accessibilityLabel="Limpar filtros"
+              >
                 <Text style={styles.clearText}>Limpar</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.closeButton} onPress={onClose}>
-                <Ionicons name="close" size={16} color="#111827" />
-              </TouchableOpacity>
+              <BotaoIcone icone="close" rotulo="Fechar filtros" tamanho={18} onPress={onClose} style={styles.closeButton} />
             </View>
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollBody}>
-            
+
             {/* Secção Mostrar (Vagas / Empresas) */}
             <Text style={styles.sectionLabel}>Mostrar</Text>
-            <View style={styles.segmentContainer}>
-              <TouchableOpacity 
-                style={[styles.segmentBtn, tipoVisualizacao === 'Vagas' && styles.segmentActive]}
-                onPress={() => setTipoVisualizacao('Vagas')}
-              >
-                <Text style={[styles.segmentText, tipoVisualizacao === 'Vagas' && styles.segmentTextActive]}>Vagas</Text>
-              </TouchableOpacity>
-              <TouchableOpacity 
-                style={[styles.segmentBtn, tipoVisualizacao === 'Empresas' && styles.segmentActive]}
-                onPress={() => setTipoVisualizacao('Empresas')}
-              >
-                <Text style={[styles.segmentText, tipoVisualizacao === 'Empresas' && styles.segmentTextActive]}>Empresas</Text>
-              </TouchableOpacity>
+            <View style={styles.chipsContainer} accessibilityRole="radiogroup" accessibilityLabel="Mostrar">
+              {(['Vagas', 'Empresas'] as const).map((opcao) => (
+                <Chip
+                  key={opcao}
+                  rotulo={opcao}
+                  selecionado={tipoVisualizacao === opcao}
+                  onPress={() => setTipoVisualizacao(opcao)}
+                  style={styles.chipLargo}
+                />
+              ))}
             </View>
 
             {/* Área de Atuação */}
             <Text style={styles.sectionLabel}>Área de atuação</Text>
             <View style={styles.chipsContainer}>
-              {AREAS_ATUACAO.map(area => {
-                const selected = areasSelecionadas.includes(area);
-                return (
-                  <TouchableOpacity
-                    key={area}
-                    style={[styles.chip, selected && styles.chipSelected]}
-                    onPress={() => toggleArea(area)}
-                  >
-                    <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{area}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+              {AREAS_ATUACAO.map((area) => (
+                <Chip
+                  key={area}
+                  tipo="checkbox"
+                  rotulo={area}
+                  selecionado={areasSelecionadas.includes(area)}
+                  onPress={() => toggleArea(area)}
+                />
+              ))}
             </View>
 
             {/* Distância Máxima */}
-            <View style={styles.distanceHeader}>
-              <Text style={styles.sectionLabel}>Distância máxima</Text>
-              <Text style={styles.distanceValue}>até {distancia} km</Text>
-            </View>
-            <View style={styles.sliderTrack}>
-              <View style={[styles.sliderFill, { width: `${(distancia / 10) * 100}%` }]} />
-              <View style={[styles.sliderThumb, { left: `${(distancia / 10) * 100}%` }]} />
-            </View>
-            <View style={styles.sliderLabels}>
-              <Text style={styles.sliderLimitText}>500 m</Text>
-              <Text style={styles.sliderLimitText}>10 km</Text>
+            <Text style={styles.sectionLabel}>Distância máxima</Text>
+            <View style={styles.chipsContainer} accessibilityRole="radiogroup" accessibilityLabel="Distância máxima">
+              {DISTANCIAS_KM.map((km) => (
+                <Chip
+                  key={km}
+                  rotulo={`${km} km`}
+                  rotuloAcessivel={`Até ${km} quilômetros`}
+                  selecionado={distancia === km}
+                  onPress={() => setDistancia(km)}
+                />
+              ))}
             </View>
 
             {/* Tipo de Contrato */}
             <Text style={styles.sectionLabel}>Tipo de contrato</Text>
             <View style={styles.chipsContainer}>
-              {TIPOS_CONTRATO.map(contrato => {
-                const selected = contratosSelecionados.includes(contrato);
-                return (
-                  <TouchableOpacity
-                    key={contrato}
-                    style={[styles.chip, selected && styles.chipSelected]}
-                    onPress={() => toggleContrato(contrato)}
-                  >
-                    <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{contrato}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+              {TIPOS_CONTRATO.map((contrato) => (
+                <Chip
+                  key={contrato}
+                  tipo="checkbox"
+                  rotulo={contrato}
+                  selecionado={contratosSelecionados.includes(contrato)}
+                  onPress={() => toggleContrato(contrato)}
+                />
+              ))}
             </View>
 
           </ScrollView>
@@ -142,15 +200,21 @@ export default function ModalFiltros({ visible, onClose, onApply }: ModalFiltros
           {/* Botão de Aplicação Inferior */}
           <View style={styles.footer}>
             <TouchableOpacity
-              style={[styles.applyButton, !temResultados && styles.applyButtonDisabled]}
-              disabled={!temResultados}
+              style={[styles.applyButton, !podeAplicar && styles.applyButtonDisabled]}
+              disabled={!podeAplicar}
+              accessibilityRole="button"
+              accessibilityLabel={textoDoBotao()}
+              accessibilityState={{ disabled: !podeAplicar }}
               onPress={() => {
                 onApply({ tipoVisualizacao, areasSelecionadas, distancia, contratosSelecionados });
                 onClose();
               }}
             >
-              <Text style={[styles.applyButtonText, !temResultados && styles.applyButtonTextDisabled]}>
-                {temResultados ? `Mostrar ${totalResultados} vagas` : 'Nenhuma vaga encontrada'}
+              <Text
+                accessibilityLiveRegion="polite"
+                style={[styles.applyButtonText, !podeAplicar && styles.applyButtonTextDisabled]}
+              >
+                {textoDoBotao()}
               </Text>
             </TouchableOpacity>
           </View>
@@ -197,7 +261,17 @@ const styles = StyleSheet.create({
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 8,
+  },
+  clearButton: {
+    minHeight: ALVO_MINIMO,
+    minWidth: ALVO_MINIMO,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  chipLargo: {
+    flexGrow: 1,
   },
   clearText: {
     fontSize: 14,
@@ -205,12 +279,7 @@ const styles = StyleSheet.create({
     color: '#0b6643',
   },
   closeButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
     backgroundColor: '#f1f5f9',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   scrollBody: {
     paddingBottom: 24,
@@ -221,106 +290,11 @@ const styles = StyleSheet.create({
     color: '#4b5563',
     marginBottom: 10,
   },
-  segmentContainer: {
-    flexDirection: 'row',
-    backgroundColor: '#f3f4f6',
-    borderRadius: 12,
-    padding: 4,
-    marginBottom: 20,
-  },
-  segmentBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    alignItems: 'center',
-    borderRadius: 8,
-  },
-  segmentActive: {
-    backgroundColor: '#ffffff',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  segmentText: {
-    fontSize: 14,
-    color: '#6b7280',
-    fontWeight: '600',
-  },
-  segmentTextActive: {
-    color: '#111827',
-  },
   chipsContainer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 20,
-  },
-  chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    backgroundColor: '#ffffff',
-  },
-  chipSelected: {
-    backgroundColor: '#e6f4ea',
-    borderColor: '#0b6643',
-  },
-  chipText: {
-    fontSize: 13,
-    color: '#374151',
-    fontWeight: '500',
-  },
-  chipTextSelected: {
-    color: '#0b6643',
-    fontWeight: '600',
-  },
-  distanceHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  distanceValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0b6643',
-  },
-  sliderTrack: {
-    height: 6,
-    backgroundColor: '#e5e7eb',
-    borderRadius: 3,
-    position: 'relative',
-    justifyContent: 'center',
-    marginBottom: 6,
-  },
-  sliderFill: {
-    height: 6,
-    backgroundColor: '#0b6643',
-    borderRadius: 3,
-  },
-  sliderThumb: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#0b6643',
-    position: 'absolute',
-    marginLeft: -9,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-  },
-  sliderLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 24,
-  },
-  sliderLimitText: {
-    fontSize: 11,
-    color: '#9ca3af',
   },
   footer: {
     paddingVertical: 16,
@@ -329,7 +303,9 @@ const styles = StyleSheet.create({
   },
   applyButton: {
     backgroundColor: '#0b6643',
-    height: 48,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -341,8 +317,9 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 15,
     fontWeight: '700',
+    textAlign: 'center',
   },
   applyButtonTextDisabled: {
-    color: '#9ca3af',
+    color: Cores.textoSecundario,
   },
 });

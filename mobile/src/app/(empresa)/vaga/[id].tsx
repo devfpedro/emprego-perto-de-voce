@@ -1,20 +1,24 @@
-
 import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { ApiService } from '../../../service/api';
+import { ApiError, ApiService } from '../../../service/api';
+import Aviso from '@/components/Aviso';
+import BotaoIcone from '@/components/BotaoIcone';
+import Campo from '@/components/Campo';
+import { GrupoChips } from '@/components/Chip';
+import { useFocoNoErro } from '@/hooks/use-foco-erro';
+import { ALVO_MINIMO } from '@/constants/theme';
 
 const AREAS = [
   { label: 'Alimentação', value: 'alimentacao' },
@@ -106,7 +110,9 @@ export default function EditarVagaScreen() {
   const [loading, setLoading] = useState(true);
   const [loadingSalvar, setLoadingSalvar] = useState(false);
   const [erro, setErro] = useState('');
-  const [campoComErro, setCampoComErro] = useState('');
+  const [erroCarga, setErroCarga] = useState('');
+  const [erroCampo, setErroCampo] = useState<{ campo: string; mensagem: string } | null>(null);
+  const { rolagem, medir, registrar, irPara } = useFocoNoErro();
 
   useEffect(() => {
     carregarDadosIniciais();
@@ -116,6 +122,7 @@ export default function EditarVagaScreen() {
     try {
       setLoading(true);
       setErro('');
+      setErroCarga('');
 
       const [resLoc, resVaga] = await Promise.all([
         ApiService.get('/localidades'),
@@ -131,7 +138,7 @@ export default function EditarVagaScreen() {
       const vaga = resVaga.data;
 
       if (!vaga) {
-        setErro('Vaga não encontrada.');
+        setErroCarga('Vaga não encontrada.');
         return;
       }
 
@@ -171,7 +178,11 @@ export default function EditarVagaScreen() {
       );
     } catch (e: any) {
       console.error('Erro ao carregar vaga:', e);
-      setErro(e.message || 'Erro ao carregar dados da vaga.');
+      setErroCarga(
+        e instanceof ApiError
+          ? e.message
+          : 'Não foi possível carregar a vaga. Verifique sua conexão.',
+      );
     } finally {
       setLoading(false);
     }
@@ -183,37 +194,52 @@ export default function EditarVagaScreen() {
 
   const bairrosDisponiveis = cidadeAtual?.bairros || [];
 
+  function escolherCidade(id: number) {
+    setCidadeId(id);
+    const cidade = localidades.find((c) => c.id === id);
+    setBairroId(cidade?.bairros?.[0]?.id ?? null);
+    limparErro('bairro');
+  }
+
+  function limparErro(campo: string) {
+    setErroCampo((atual) => (atual?.campo === campo ? null : atual));
+  }
+
+  /** Mostra o erro junto do campo e leva o foco até ele. */
+  function falhar(campo: string, mensagem: string) {
+    setErroCampo({ campo, mensagem });
+    irPara(campo);
+  }
+
+  const erroDe = (campo: string) =>
+    erroCampo?.campo === campo ? erroCampo.mensagem : undefined;
+
   async function handleSalvar() {
     setErro('');
-    setCampoComErro('');
+    setErroCampo(null);
 
     if (titulo.trim().length < 5) {
-      setErro('O título deve possuir pelo menos 5 caracteres.');
-      setCampoComErro('titulo');
+      falhar('titulo', 'O título deve possuir pelo menos 5 caracteres.');
       return;
     }
 
     if (descricao.trim().length < 20) {
-      setErro('A descrição deve possuir pelo menos 20 caracteres.');
-      setCampoComErro('descricao');
+      falhar('descricao', 'A descrição deve possuir pelo menos 20 caracteres.');
       return;
     }
 
     if (!requisitos.trim()) {
-      setErro('Informe os requisitos da vaga.');
-      setCampoComErro('requisitos');
+      falhar('requisitos', 'Informe os requisitos da vaga.');
       return;
     }
 
     if (!bairroId) {
-      setErro('Selecione um bairro para a vaga.');
-      setCampoComErro('bairro');
+      falhar('bairro', 'Selecione um bairro para a vaga.');
       return;
     }
 
     if (salario.trim() && converterSalario(salario) === null) {
-      setErro('Informe um salário válido, maior que zero.');
-      setCampoComErro('salario');
+      falhar('salario', 'Informe um salário válido, maior que zero.');
       return;
     }
 
@@ -236,11 +262,14 @@ export default function EditarVagaScreen() {
       await ApiService.put(`/vagas/${id}`, payload);
 
       router.back();
+      Alert.alert('Alterações salvas', 'A vaga foi atualizada.');
     } catch (err: any) {
       console.error('Erro ao atualizar vaga:', err);
 
       setErro(
-        err.message || 'Erro ao salvar alterações. Tente novamente.'
+        err instanceof ApiError
+          ? err.message
+          : 'Não foi possível salvar as alterações. Verifique sua conexão e tente de novo.'
       );
     } finally {
       setLoadingSalvar(false);
@@ -250,7 +279,12 @@ export default function EditarVagaScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.loadingContainer}>
+        <View
+          style={styles.loadingContainer}
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="Carregando vaga"
+        >
           <ActivityIndicator size="large" color="#0b6643" />
         </View>
       </SafeAreaView>
@@ -258,323 +292,116 @@ export default function EditarVagaScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardContainer}
       >
         <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
-            <Ionicons name="arrow-back" size={20} color="#111827" />
-          </TouchableOpacity>
+          <BotaoIcone icone="arrow-back" rotulo="Voltar" onPress={() => router.back()} style={styles.backButton} />
 
-          <Text style={styles.headerTitle}>Editar vaga</Text>
+          <Text style={styles.headerTitle} accessibilityRole="header">Editar vaga</Text>
         </View>
 
         <ScrollView
+          ref={rolagem}
           style={styles.scrollView}
           contentContainerStyle={styles.scrollBody}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {erro ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{erro}</Text>
-            </View>
-          ) : null}
+          <Aviso mensagem={erroCarga} onAcao={carregarDadosIniciais} />
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Título</Text>
-
-            <TextInput
-              style={[
-                styles.input,
-                campoComErro === 'titulo' && styles.inputError,
-              ]}
+          <View onLayout={medir('titulo')}>
+            <Campo
+              ref={registrar('titulo')}
+              rotulo="Título"
+              erro={erroDe('titulo')}
               placeholder="Ex.: Atendente de balcão"
-              placeholderTextColor="#9ca3af"
               value={titulo}
-              onChangeText={setTitulo}
+              onChangeText={(valor) => {
+                setTitulo(valor);
+                limparErro('titulo');
+              }}
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Descrição</Text>
-
-            <TextInput
-              style={[
-                styles.input,
-                styles.multilineInput,
-                campoComErro === 'descricao' && styles.inputError,
-              ]}
+          <View onLayout={medir('descricao')}>
+            <Campo
+              ref={registrar('descricao')}
+              rotulo="Descrição"
+              erro={erroDe('descricao')}
               placeholder="Descreva as atividades da vaga"
-              placeholderTextColor="#9ca3af"
               value={descricao}
-              onChangeText={setDescricao}
+              onChangeText={(valor) => {
+                setDescricao(valor);
+                limparErro('descricao');
+              }}
               multiline
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Requisitos</Text>
-
-            <TextInput
-              style={[
-                styles.input,
-                styles.multilineInput,
-                campoComErro === 'requisitos' && styles.inputError,
-              ]}
+          <View onLayout={medir('requisitos')}>
+            <Campo
+              ref={registrar('requisitos')}
+              rotulo="Requisitos"
+              erro={erroDe('requisitos')}
               placeholder="Liste os requisitos"
-              placeholderTextColor="#9ca3af"
               value={requisitos}
-              onChangeText={setRequisitos}
+              onChangeText={(valor) => {
+                setRequisitos(valor);
+                limparErro('requisitos');
+              }}
               multiline
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Área</Text>
+          <GrupoChips rotulo="Área" opcoes={AREAS} valor={area} onChange={setArea} />
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {AREAS.map((a) => {
-                const isSelected = area === a.value;
+          <GrupoChips rotulo="Contrato" opcoes={CONTRATOS} valor={contrato} onChange={setContrato} />
 
-                return (
-                  <TouchableOpacity
-                    key={a.value}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                    onPress={() => setArea(a.value)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextActive,
-                      ]}
-                    >
-                      {a.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
+          <GrupoChips rotulo="Regime" opcoes={REGIMES} valor={regime} onChange={setRegime} />
+
+          <GrupoChips rotulo="Turno" opcoes={TURNOS} valor={turno} onChange={setTurno} />
+
+          <GrupoChips
+            rotulo="Cidade"
+            opcoes={localidades.map((loc) => ({ label: loc.nome, value: loc.id }))}
+            valor={cidadeId}
+            onChange={escolherCidade}
+          />
+
+          <View onLayout={medir('bairro')}>
+            <GrupoChips
+              rotulo="Bairro"
+              erro={erroDe('bairro')}
+              opcoes={bairrosDisponiveis.map((b: any) => ({ label: b.nome, value: b.id }))}
+              valor={bairroId}
+              onChange={(id: number) => {
+                setBairroId(id);
+                limparErro('bairro');
+              }}
+            />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Contrato</Text>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {CONTRATOS.map((c) => {
-                const isSelected = contrato === c.value;
-
-                return (
-                  <TouchableOpacity
-                    key={c.value}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                    onPress={() => setContrato(c.value)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextActive,
-                      ]}
-                    >
-                      {c.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Regime</Text>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {REGIMES.map((r) => {
-                const isSelected = regime === r.value;
-
-                return (
-                  <TouchableOpacity
-                    key={r.value}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                    onPress={() => setRegime(r.value)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextActive,
-                      ]}
-                    >
-                      {r.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Turno</Text>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {TURNOS.map((t) => {
-                const isSelected = turno === t.value;
-
-                return (
-                  <TouchableOpacity
-                    key={t.value}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                    onPress={() => setTurno(t.value)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextActive,
-                      ]}
-                    >
-                      {t.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Cidade</Text>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {localidades.map((loc) => {
-                const isSelected = cidadeId === loc.id;
-
-                return (
-                  <TouchableOpacity
-                    key={loc.id}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                    onPress={() => {
-                      setCidadeId(loc.id);
-
-                      if (loc.bairros?.length > 0) {
-                        setBairroId(loc.bairros[0].id);
-                      } else {
-                        setBairroId(null);
-                      }
-                    }}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextActive,
-                      ]}
-                    >
-                      {loc.nome}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Bairro</Text>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {bairrosDisponiveis.map((b: any) => {
-                const isSelected = bairroId === b.id;
-
-                return (
-                  <TouchableOpacity
-                    key={b.id}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                    onPress={() => setBairroId(b.id)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextActive,
-                      ]}
-                    >
-                      {b.nome}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Salário (R$, opcional)</Text>
-
-            <TextInput
-              style={[
-                styles.input,
-                campoComErro === 'salario' && styles.inputError,
-              ]}
+          <View onLayout={medir('salario')}>
+            <Campo
+              ref={registrar('salario')}
+              rotulo="Salário (R$, opcional)"
+              erro={erroDe('salario')}
               placeholder="Ex.: 1.500,00"
-              placeholderTextColor="#9ca3af"
               value={salario}
-              onChangeText={setSalario}
+              onChangeText={(valor) => {
+                setSalario(valor);
+                limparErro('salario');
+              }}
               keyboardType="decimal-pad"
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Status da vaga</Text>
+          <GrupoChips rotulo="Status da vaga" opcoes={STATUS_VAGA} valor={status} onChange={setStatus} />
 
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipsRow}
-            >
-              {STATUS_VAGA.map((s) => {
-                const isSelected = status === s.value;
-
-                return (
-                  <TouchableOpacity
-                    key={s.value}
-                    style={[styles.chip, isSelected && styles.chipActive]}
-                    onPress={() => setStatus(s.value)}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        isSelected && styles.chipTextActive,
-                      ]}
-                    >
-                      {s.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
+          <Aviso mensagem={erro} />
 
           <TouchableOpacity
             style={[
@@ -583,6 +410,9 @@ export default function EditarVagaScreen() {
             ]}
             onPress={handleSalvar}
             disabled={loadingSalvar}
+            accessibilityRole="button"
+            accessibilityLabel={loadingSalvar ? 'Salvando alterações' : 'Salvar alterações'}
+            accessibilityState={{ disabled: loadingSalvar, busy: loadingSalvar }}
           >
             {loadingSalvar ? (
               <ActivityIndicator color="#ffffff" size="small" />
@@ -626,12 +456,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
     backgroundColor: '#f8fafc',
-    justifyContent: 'center',
-    alignItems: 'center',
     flexShrink: 0,
   },
   headerTitle: {
@@ -651,80 +476,10 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 32,
   },
-  errorBanner: {
-    width: '100%',
-    backgroundColor: '#fee2e2',
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 16,
-  },
-  errorBannerText: {
-    color: '#b91c1c',
-    fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-    flexShrink: 1,
-  },
-  inputGroup: {
-    width: '100%',
-    minWidth: 0,
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#374151',
-    marginBottom: 6,
-  },
-  input: {
-    width: '100%',
-    minWidth: 0,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 12,
-    height: 48,
-    paddingHorizontal: 14,
-    fontSize: 14,
-    color: '#111827',
-  },
-  multilineInput: {
-    height: 100,
-    paddingTop: 10,
-    textAlignVertical: 'top',
-  },
-  inputError: {
-    borderColor: '#ef4444',
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingRight: 4,
-  },
-  chip: {
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
-    flexShrink: 0,
-  },
-  chipActive: {
-    backgroundColor: '#e6f4ea',
-    borderColor: '#0b6643',
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#4b5563',
-  },
-  chipTextActive: {
-    color: '#0b6643',
-  },
   submitButton: {
     width: '100%',
-    height: 50,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 12,
     backgroundColor: '#0b6643',
     borderRadius: 12,
     justifyContent: 'center',

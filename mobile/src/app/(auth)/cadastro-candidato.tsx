@@ -2,12 +2,10 @@ import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
   ScrollView,
-  SafeAreaView,
   KeyboardAvoidingView,
   Platform,
   Modal,
@@ -15,7 +13,13 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiService, AuthService, ApiError } from '../../service/api';
+import Aviso from '@/components/Aviso';
+import BotaoIcone from '@/components/BotaoIcone';
+import Campo, { Seletor } from '@/components/Campo';
+import { ALVO_MINIMO, Cores } from '@/constants/theme';
+import { useFocoNoErro } from '@/hooks/use-foco-erro';
 
 const AREAS = [
   { label: 'Alimentação', value: 'alimentacao' },
@@ -37,6 +41,10 @@ type Cidade = {
   nome: string;
   bairros: Bairro[];
 };
+
+type Erros = Partial<
+  Record<'nome' | 'email' | 'telefone' | 'area' | 'cidade' | 'bairro' | 'senha' | 'confirmacao', string>
+>;
 
 export default function CadastroCandidatoScreen() {
   const router = useRouter();
@@ -61,9 +69,9 @@ export default function CadastroCandidatoScreen() {
   const [loading, setLoading] = useState(false);
   const [loadingLocalidades, setLoadingLocalidades] = useState(true);
   const [erro, setErro] = useState('');
-  const [erroEmail, setErroEmail] = useState(false);
-  const [erroSenha, setErroSenha] = useState(false);
-  const [erroConfirmacao, setErroConfirmacao] = useState(false);
+  const [erroLocalidades, setErroLocalidades] = useState('');
+  const [erros, setErros] = useState<Erros>({});
+  const { rolagem, medir, registrar, irPara } = useFocoNoErro();
 
   useEffect(() => {
     carregarLocalidades();
@@ -71,6 +79,8 @@ export default function CadastroCandidatoScreen() {
 
   async function carregarLocalidades() {
     try {
+      setLoadingLocalidades(true);
+      setErroLocalidades('');
       const response = await ApiService.get('/localidades');
 
       if (Array.isArray(response.data)) {
@@ -84,7 +94,7 @@ export default function CadastroCandidatoScreen() {
         }
       }
     } catch {
-      setErro('Não foi possível carregar as cidades e bairros.');
+      setErroLocalidades('Não foi possível carregar as cidades e bairros.');
     } finally {
       setLoadingLocalidades(false);
     }
@@ -150,51 +160,44 @@ export default function CadastroCandidatoScreen() {
 
   async function handleCadastro() {
     setErro('');
-    setErroEmail(false);
-    setErroSenha(false);
-    setErroConfirmacao(false);
 
-    let hasError = false;
+    const novos: Erros = {};
 
     if (nome.trim().length < 3) {
-      setErro('Informe seu nome completo.');
-      hasError = true;
+      novos.nome = 'Informe seu nome completo.';
     }
 
     if (!email.trim() || !email.includes('@')) {
-      setErroEmail(true);
-      setErro('Informe um e-mail válido.');
-      hasError = true;
+      novos.email = 'Informe um e-mail válido.';
     }
 
     if (telefone.replace(/\D/g, '').length < 10) {
-      setErro('Informe um telefone com DDD.');
-      hasError = true;
+      novos.telefone = 'Informe um telefone com DDD.';
     }
 
     if (!areaInteresse) {
-      setErro('Selecione sua área de interesse.');
-      hasError = true;
+      novos.area = 'Selecione sua área de interesse.';
     }
 
     if (!cidadeId || !bairroId) {
-      setErro('Selecione sua cidade e seu bairro.');
-      hasError = true;
+      novos[!cidadeId ? 'cidade' : 'bairro'] = 'Selecione sua cidade e seu bairro.';
     }
 
     if (senha.length < 8) {
-      setErroSenha(true);
-      setErro('A senha deve ter no mínimo 8 caracteres.');
-      hasError = true;
+      novos.senha = 'A senha deve ter no mínimo 8 caracteres.';
     }
 
     if (senha !== confirmarSenha) {
-      setErroConfirmacao(true);
-      setErro('As senhas não coincidem.');
-      hasError = true;
+      novos.confirmacao = 'As senhas não coincidem.';
     }
 
-    if (hasError) return;
+    setErros(novos);
+
+    const [primeiro] = Object.keys(novos);
+    if (primeiro) {
+      irPara(primeiro);
+      return;
+    }
 
     try {
       setLoading(true);
@@ -230,8 +233,8 @@ export default function CadastroCandidatoScreen() {
       router.replace('/(candidato)/mapa' as any);
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        setErroEmail(true);
-        setErro('Este e-mail já está em uso');
+        setErros({ email: 'Este e-mail já está em uso' });
+        irPara('email');
       } else if (error instanceof ApiError) {
         setErro(error.message);
       } else {
@@ -242,6 +245,9 @@ export default function CadastroCandidatoScreen() {
     }
   }
 
+  const valorMarcado =
+    tipoSelecao === 'area' ? areaInteresse : tipoSelecao === 'cidade' ? cidadeId : bairroId;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
@@ -249,16 +255,12 @@ export default function CadastroCandidatoScreen() {
         style={{ flex: 1 }}
       >
         <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
-            <Ionicons name="arrow-back" size={20} color="#111827" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Criar conta</Text>
+          <BotaoIcone icone="arrow-back" rotulo="Voltar" onPress={() => router.back()} style={styles.backButton} />
+          <Text style={styles.headerTitle} accessibilityRole="header">Criar conta</Text>
         </View>
 
         <ScrollView
+          ref={rolagem}
           contentContainerStyle={styles.container}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -267,6 +269,8 @@ export default function CadastroCandidatoScreen() {
             <TouchableOpacity
               style={[styles.switchTab, styles.switchTabActive]}
               activeOpacity={1}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: true }}
             >
               <Text style={[styles.switchText, styles.switchTextActive]}>
                 Candidato
@@ -276,6 +280,8 @@ export default function CadastroCandidatoScreen() {
             <TouchableOpacity
               style={styles.switchTab}
               onPress={() => router.replace('/(auth)/cadastro-empresa' as any)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: false }}
             >
               <Text style={styles.switchText}>Empresa</Text>
             </TouchableOpacity>
@@ -287,35 +293,31 @@ export default function CadastroCandidatoScreen() {
               size={18}
               color="#0b6643"
               style={styles.privacyIcon}
+              importantForAccessibility="no-hide-descendants"
+              accessibilityElementsHidden
             />
             <Text style={styles.privacyText}>
               Seus dados ficam protegidos. Só mostramos a região aproximada.
             </Text>
           </View>
 
-          {erro ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{erro}</Text>
-            </View>
-          ) : null}
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Nome completo</Text>
-            <TextInput
-              style={styles.input}
+          <View onLayout={medir('nome')}>
+            <Campo
+              ref={registrar('nome')}
+              rotulo="Nome completo"
+              erro={erros.nome}
               placeholder="Seu nome"
-              placeholderTextColor="#9ca3af"
               value={nome}
               onChangeText={setNome}
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>E-mail</Text>
-            <TextInput
-              style={[styles.input, erroEmail && styles.inputError]}
+          <View onLayout={medir('email')}>
+            <Campo
+              ref={registrar('email')}
+              rotulo="E-mail"
+              erro={erros.email}
               placeholder="voce@email.com"
-              placeholderTextColor="#9ca3af"
               keyboardType="email-address"
               autoCapitalize="none"
               value={email}
@@ -323,139 +325,112 @@ export default function CadastroCandidatoScreen() {
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Telefone</Text>
-            <TextInput
-              style={styles.input}
+          <View onLayout={medir('telefone')}>
+            <Campo
+              ref={registrar('telefone')}
+              rotulo="Telefone"
+              erro={erros.telefone}
               placeholder="(83) 90000-0000"
-              placeholderTextColor="#9ca3af"
               keyboardType="phone-pad"
               value={telefone}
               onChangeText={setTelefone}
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>WhatsApp (opcional)</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="(83) 90000-0000"
-              placeholderTextColor="#9ca3af"
-              keyboardType="phone-pad"
-              value={whatsapp}
-              onChangeText={setWhatsapp}
+          <Campo
+            rotulo="WhatsApp (opcional)"
+            placeholder="(83) 90000-0000"
+            keyboardType="phone-pad"
+            value={whatsapp}
+            onChangeText={setWhatsapp}
+          />
+
+          <View onLayout={medir('area')}>
+            <Seletor
+              ref={registrar('area')}
+              rotulo="Área de interesse"
+              erro={erros.area}
+              valor={areaSelecionada}
+              placeholder="Selecione uma área"
+              onPress={() => abrirSelecao('area')}
             />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Área de interesse</Text>
-            <TouchableOpacity
-              style={styles.select}
-              onPress={() => abrirSelecao('area')}
-            >
-              <Text style={areaSelecionada ? styles.selectText : styles.placeholder}>
-                {areaSelecionada || 'Selecione uma área'}
-              </Text>
-              <Ionicons name="chevron-down" size={20} color="#64748b" />
-            </TouchableOpacity>
-          </View>
+          <Aviso mensagem={erroLocalidades} onAcao={carregarLocalidades} />
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Cidade</Text>
-            <TouchableOpacity
-              style={styles.select}
+          <View onLayout={medir('cidade')}>
+            <Seletor
+              ref={registrar('cidade')}
+              rotulo="Cidade"
+              erro={erros.cidade}
+              valor={loadingLocalidades ? 'Carregando cidades...' : cidadeSelecionada}
+              placeholder="Selecione a cidade"
               disabled={loadingLocalidades || localidades.length === 0}
               onPress={() => abrirSelecao('cidade')}
-            >
-              <Text style={cidadeSelecionada ? styles.selectText : styles.placeholder}>
-                {loadingLocalidades
-                  ? 'Carregando cidades...'
-                  : cidadeSelecionada || 'Selecione a cidade'}
-              </Text>
-              <Ionicons name="chevron-down" size={20} color="#64748b" />
-            </TouchableOpacity>
+            />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Bairro</Text>
-            <TouchableOpacity
-              style={styles.select}
+          <View onLayout={medir('bairro')}>
+            <Seletor
+              ref={registrar('bairro')}
+              rotulo="Bairro"
+              erro={erros.bairro}
+              valor={bairroSelecionado}
+              placeholder="Selecione o bairro"
               disabled={!cidadeId || bairrosDisponiveis.length === 0}
               onPress={() => abrirSelecao('bairro')}
-            >
-              <Text style={bairroSelecionado ? styles.selectText : styles.placeholder}>
-                {bairroSelecionado || 'Selecione o bairro'}
-              </Text>
-              <Ionicons name="chevron-down" size={20} color="#64748b" />
-            </TouchableOpacity>
+            />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Senha</Text>
-            <View style={[styles.passwordInputContainer, erroSenha && styles.inputError]}>
-              <TextInput
-                style={styles.passwordInput}
-                placeholder="Mínimo de 8 caracteres"
-                placeholderTextColor="#9ca3af"
-                secureTextEntry={!mostrarSenha}
-                value={senha}
-                onChangeText={setSenha}
-              />
-              <TouchableOpacity
-                style={styles.passwordVisibilityButton}
-                onPress={() => setMostrarSenha(!mostrarSenha)}
-                accessibilityRole="button"
-                accessibilityLabel={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
-              >
-                <Ionicons
-                  name={mostrarSenha ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color="#64748b"
+          <View onLayout={medir('senha')}>
+            <Campo
+              ref={registrar('senha')}
+              rotulo="Senha"
+              erro={erros.senha}
+              placeholder="Mínimo de 8 caracteres"
+              secureTextEntry={!mostrarSenha}
+              value={senha}
+              onChangeText={setSenha}
+              acessorio={
+                <BotaoIcone
+                  icone={mostrarSenha ? 'eye-off-outline' : 'eye-outline'}
+                  rotulo={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                  cor={Cores.textoSuave}
+                  onPress={() => setMostrarSenha(!mostrarSenha)}
                 />
-              </TouchableOpacity>
-            </View>
-            {erroSenha && (
-              <Text style={styles.errorText}>
-                A senha deve ter no mínimo 8 caracteres.
-              </Text>
-            )}
+              }
+            />
           </View>
 
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Confirmação de senha</Text>
-            <View style={[styles.passwordInputContainer, erroConfirmacao && styles.inputError]}>
-              <TextInput
-                style={styles.passwordInput}
-                placeholder="Repita a senha"
-                placeholderTextColor="#9ca3af"
-                secureTextEntry={!mostrarConfirmacaoSenha}
-                value={confirmarSenha}
-                onChangeText={setConfirmarSenha}
-              />
-              <TouchableOpacity
-                style={styles.passwordVisibilityButton}
-                onPress={() => setMostrarConfirmacaoSenha(!mostrarConfirmacaoSenha)}
-                accessibilityRole="button"
-                accessibilityLabel={mostrarConfirmacaoSenha ? 'Ocultar senha' : 'Mostrar senha'}
-              >
-                <Ionicons
-                  name={mostrarConfirmacaoSenha ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color="#64748b"
+          <View onLayout={medir('confirmacao')}>
+            <Campo
+              ref={registrar('confirmacao')}
+              rotulo="Confirmação de senha"
+              erro={erros.confirmacao}
+              placeholder="Repita a senha"
+              secureTextEntry={!mostrarConfirmacaoSenha}
+              value={confirmarSenha}
+              onChangeText={setConfirmarSenha}
+              acessorio={
+                <BotaoIcone
+                  icone={mostrarConfirmacaoSenha ? 'eye-off-outline' : 'eye-outline'}
+                  rotulo={mostrarConfirmacaoSenha ? 'Ocultar confirmação de senha' : 'Mostrar confirmação de senha'}
+                  cor={Cores.textoSuave}
+                  onPress={() => setMostrarConfirmacaoSenha(!mostrarConfirmacaoSenha)}
                 />
-              </TouchableOpacity>
-            </View>
-            {erroConfirmacao && (
-              <Text style={styles.errorText}>
-                As senhas não coincidem.
-              </Text>
-            )}
+              }
+            />
           </View>
+
+          <Aviso mensagem={erro} />
 
           <TouchableOpacity
             style={[styles.submitButton, loading && styles.submitButtonLoading]}
             onPress={handleCadastro}
             disabled={loading || loadingLocalidades}
+            accessibilityRole="button"
+            accessibilityLabel={loading ? 'Cadastrando' : 'Cadastrar'}
+            accessibilityState={{ disabled: loading || loadingLocalidades, busy: loading }}
           >
             {loading ? (
               <ActivityIndicator size="small" color="#ffffff" />
@@ -467,6 +442,7 @@ export default function CadastroCandidatoScreen() {
           <TouchableOpacity
             style={styles.footerLink}
             onPress={() => router.back()}
+            accessibilityRole="button"
           >
             <Text style={styles.footerText}>
               Já tem uma conta?{' '}
@@ -485,28 +461,33 @@ export default function CadastroCandidatoScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
+              <Text style={styles.modalTitle} accessibilityRole="header">
                 {tipoSelecao === 'area'
                   ? 'Selecione uma área'
                   : tipoSelecao === 'cidade'
                     ? 'Selecione uma cidade'
                     : 'Selecione um bairro'}
               </Text>
-              <TouchableOpacity onPress={() => setModalAberto(false)}>
-                <Ionicons name="close" size={24} color="#111827" />
-              </TouchableOpacity>
+              <BotaoIcone icone="close" rotulo="Fechar" tamanho={24} onPress={() => setModalAberto(false)} />
             </View>
 
             <ScrollView>
-              {obterOpcoes().map((opcao) => (
-                <TouchableOpacity
-                  key={opcao.value}
-                  style={styles.option}
-                  onPress={() => selecionarOpcao(opcao.value)}
-                >
-                  <Text style={styles.optionText}>{opcao.label}</Text>
-                </TouchableOpacity>
-              ))}
+              {obterOpcoes().map((opcao) => {
+                const marcada = opcao.value === valorMarcado;
+
+                return (
+                  <TouchableOpacity
+                    key={opcao.value}
+                    style={styles.option}
+                    onPress={() => selecionarOpcao(opcao.value)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: marcada }}
+                  >
+                    <Text style={[styles.optionText, marcada && styles.optionTextMarcada]}>{opcao.label}</Text>
+                    {marcada && <Ionicons name="checkmark" size={20} color={Cores.primaria} />}
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
           </View>
         </View>
@@ -532,12 +513,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
     backgroundColor: '#f8fafc',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   headerTitle: {
     fontSize: 18,
@@ -559,6 +535,8 @@ const styles = StyleSheet.create({
   },
   switchTab: {
     flex: 1,
+    minHeight: ALVO_MINIMO,
+    justifyContent: 'center',
     paddingVertical: 10,
     alignItems: 'center',
     borderRadius: 10,
@@ -574,7 +552,7 @@ const styles = StyleSheet.create({
   switchText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#64748b',
+    color: Cores.textoSuave,
   },
   switchTextActive: {
     color: '#0b6643',
@@ -597,85 +575,10 @@ const styles = StyleSheet.create({
     color: '#0b6643',
     lineHeight: 18,
   },
-  inputGroup: {
-    marginBottom: 14,
-  },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#374151',
-    marginBottom: 6,
-  },
-  input: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    fontSize: 14,
-    color: '#111827',
-    backgroundColor: '#ffffff',
-  },
-  passwordInputContainer: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 12,
-    paddingRight: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-  },
-  passwordInput: {
-    flex: 1,
-    height: 48,
-    paddingHorizontal: 16,
-    fontSize: 14,
-    color: '#111827',
-  },
-  passwordVisibilityButton: {
-    padding: 8,
-  },
-  select: {
-    height: 48,
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    backgroundColor: '#ffffff',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  selectText: {
-    fontSize: 14,
-    color: '#111827',
-  },
-  placeholder: {
-    fontSize: 14,
-    color: '#9ca3af',
-  },
-  inputError: {
-    borderColor: '#ef4444',
-  },
-  errorText: {
-    color: '#ef4444',
-    fontSize: 12,
-    marginTop: 4,
-  },
-  errorBanner: {
-    backgroundColor: '#fee2e2',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 16,
-  },
-  errorBannerText: {
-    color: '#b91c1c',
-    fontSize: 13,
-  },
   submitButton: {
     backgroundColor: '#0b6643',
-    height: 48,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 10,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -691,6 +594,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   footerLink: {
+    minHeight: ALVO_MINIMO,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   footerText: {
@@ -725,12 +630,22 @@ const styles = StyleSheet.create({
     color: '#111827',
   },
   option: {
+    minHeight: ALVO_MINIMO,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
     paddingVertical: 14,
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
   },
   optionText: {
+    flex: 1,
     fontSize: 15,
     color: '#374151',
+  },
+  optionTextMarcada: {
+    color: Cores.primaria,
+    fontWeight: '700',
   },
 });
