@@ -5,14 +5,17 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   ActivityIndicator,
   Alert,
   Platform,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { ApiService } from '../../../service/api';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ApiError, ApiService } from '../../../service/api';
+import Aviso from '@/components/Aviso';
+import BotaoIcone from '@/components/BotaoIcone';
+import { rotuloDe } from '@/constants/rotulos';
+import { ALVO_MINIMO, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
 
 export default function DetalhesVagaScreen() {
   const router = useRouter();
@@ -23,17 +26,22 @@ export default function DetalhesVagaScreen() {
   const [enviando, setEnviando] = useState(false);
   const [cancelando, setCancelando] = useState(false);
   const [candidatado, setCandidatado] = useState(false);
+  const [erroCarga, setErroCarga] = useState('');
+  const [erroEnvio, setErroEnvio] = useState('');
 
   const carregarDetalhesVaga = useCallback(async () => {
     try {
       setLoading(true);
       setCandidatado(false);
+      setErroCarga('');
+      setErroEnvio('');
       const response = await ApiService.get(`/vagas/${id}`);
       setVaga(response.data);
       const minhaCandidatura = response.data?.minhaCandidatura;
       setCandidatado(Boolean(minhaCandidatura && minhaCandidatura.status !== 'cancelada'));
     } catch (error) {
       console.error(error);
+      setErroCarga('Não foi possível carregar a vaga. Verifique sua conexão.');
     } finally {
       setLoading(false);
     }
@@ -50,6 +58,7 @@ export default function DetalhesVagaScreen() {
   async function handleCandidatar() {
     try {
       setEnviando(true);
+      setErroEnvio('');
       const response = await ApiService.post(`/vagas/${id}/candidaturas`, {});
       setVaga((atual: any) => atual ? {
         ...atual,
@@ -58,6 +67,11 @@ export default function DetalhesVagaScreen() {
       setCandidatado(true);
     } catch (error) {
       console.error(error);
+      setErroEnvio(
+        error instanceof ApiError
+          ? error.message
+          : 'Não foi possível enviar sua candidatura. Verifique sua conexão e tente de novo.',
+      );
     } finally {
       setEnviando(false);
     }
@@ -123,32 +137,48 @@ export default function DetalhesVagaScreen() {
   const nomeEmpresa = typeof vaga?.empresa === 'object' ? vaga?.empresa?.nome : vaga?.empresaNome;
   const empresaId = typeof vaga?.empresa === 'object' ? vaga?.empresa?.id : vaga?.empresaId;
 
+  const area = rotuloDe(vaga?.area);
+  const contrato = rotuloDe(vaga?.contrato || vaga?.tipo_contrato);
+  const regime = rotuloDe(vaga?.regime);
+  const turno = rotuloDe(vaga?.turno);
+
+  const detalhes = [
+    { rotulo: 'Salário', valor: vaga?.salario ? `R$ ${vaga.salario}` : 'A combinar' },
+    { rotulo: 'Regime', valor: regime || 'Presencial' },
+    { rotulo: 'Turno', valor: turno || 'A combinar' },
+    { rotulo: 'Status', valor: rotuloDe(vaga?.status) || 'Aberta' },
+  ];
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.headerRow}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={20} color="#111827" />
-        </TouchableOpacity>
+        <BotaoIcone icone="arrow-back" rotulo="Voltar" onPress={() => router.back()} style={styles.backButton} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollBody} showsVerticalScrollIndicator={false}>
+        <Aviso mensagem={loading ? '' : erroCarga} onAcao={carregarDetalhesVaga} />
+
         {loading ? (
-          <>
+          <View accessible accessibilityRole="progressbar" accessibilityLabel="Carregando vaga">
             <View style={styles.skeletonTitle} />
             <View style={styles.skeletonSub} />
             <View style={styles.skeletonCard} />
             <View style={styles.skeletonCardLarge} />
-          </>
+          </View>
         ) : vaga ? (
           <>
-            <Text style={styles.tituloVaga}>{vaga.titulo}</Text>
-            
-            <TouchableOpacity 
+            <Text style={styles.tituloVaga} accessibilityRole="header">{vaga.titulo}</Text>
+
+            <TouchableOpacity
               style={styles.empresaLinkBox}
               onPress={() => empresaId && router.push(`/(candidato)/empresa/${empresaId}` as any)}
+              accessibilityRole="button"
+              accessibilityLabel={`Empresa ${nomeEmpresa}, ${nomeBairro}`}
             >
               <View style={styles.avatarBox}>
-                <Text style={styles.avatarText}>{vaga.empresaIniciais || nomeEmpresa?.slice(0, 2).toUpperCase() || 'EP'}</Text>
+                <Text style={styles.avatarText} maxFontSizeMultiplier={ESCALA_MAXIMA_FIXOS}>
+                  {vaga.empresaIniciais || nomeEmpresa?.slice(0, 2).toUpperCase() || 'EP'}
+                </Text>
               </View>
               <View style={styles.empresaInfo}>
                 <Text style={styles.empresaName}>{nomeEmpresa}</Text>
@@ -159,37 +189,35 @@ export default function DetalhesVagaScreen() {
             </TouchableOpacity>
 
             <View style={styles.chipsRow}>
-              {vaga.area && <View style={styles.chip}><Text style={styles.chipText}>{vaga.area}</Text></View>}
-              {(vaga.contrato || vaga.tipo_contrato) && <View style={styles.chip}><Text style={styles.chipText}>{vaga.contrato || vaga.tipo_contrato}</Text></View>}
-              {vaga.regime && <View style={styles.chip}><Text style={styles.chipText}>{vaga.regime}</Text></View>}
-              {vaga.turno && <View style={styles.chip}><Text style={styles.chipText}>{vaga.turno}</Text></View>}
+              {[area, contrato, regime, turno].filter(Boolean).map((texto, indice) => (
+                <View key={`${texto}-${indice}`} style={styles.chip}>
+                  <Text style={styles.chipText}>{texto}</Text>
+                </View>
+              ))}
             </View>
 
             <View style={styles.detalhesCard}>
-              <View style={styles.detalheRow}>
-                <Text style={styles.detalheLabel}>Salário</Text>
-                <Text style={styles.detalheValue}>{vaga.salario ? `R$ ${vaga.salario}` : 'A combinar'}</Text>
-              </View>
-              <View style={styles.detalheRow}>
-                <Text style={styles.detalheLabel}>Regime</Text>
-                <Text style={styles.detalheValue}>{vaga.regime || 'Presencial'}</Text>
-              </View>
-              <View style={styles.detalheRow}>
-                <Text style={styles.detalheLabel}>Turno</Text>
-                <Text style={styles.detalheValue}>{vaga.turno || 'A combinar'}</Text>
-              </View>
-              <View style={styles.detalheRow}>
-                <Text style={styles.detalheLabel}>Status</Text>
-                <Text style={[styles.detalheValue, styles.statusAtivo]}>{vaga.status || 'Aberta'}</Text>
-              </View>
+              {detalhes.map((item) => (
+                <View
+                  key={item.rotulo}
+                  style={styles.detalheRow}
+                  accessible
+                  accessibilityLabel={`${item.rotulo}: ${item.valor}`}
+                >
+                  <Text style={styles.detalheLabel}>{item.rotulo}</Text>
+                  <Text style={[styles.detalheValue, item.rotulo === 'Status' && styles.statusAtivo]}>
+                    {item.valor}
+                  </Text>
+                </View>
+              ))}
             </View>
 
-            <Text style={styles.sectionTitle}>Descrição</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header">Descrição</Text>
             <Text style={styles.sectionText}>{vaga.descricao}</Text>
 
             {vaga.requisitos ? (
               <>
-                <Text style={styles.sectionTitle}>Requisitos</Text>
+                <Text style={styles.sectionTitle} accessibilityRole="header">Requisitos</Text>
                 <Text style={styles.sectionText}>{vaga.requisitos}</Text>
               </>
             ) : null}
@@ -199,6 +227,7 @@ export default function DetalhesVagaScreen() {
 
       {!loading && vaga && (
         <View style={styles.footer}>
+          <Aviso mensagem={erroEnvio} style={styles.avisoRodape} />
           {candidatado ? (
             <>
               <View style={styles.statusBadgeEnviada}>
@@ -209,23 +238,28 @@ export default function DetalhesVagaScreen() {
                 onPress={confirmarCancelamento}
                 disabled={cancelando}
                 accessibilityRole="button"
+                accessibilityState={{ disabled: cancelando, busy: cancelando }}
               >
                 <Text style={styles.cancelButtonText}>
                   {cancelando ? 'Cancelando...' : 'Cancelar candidatura'}
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.minhasCandidaturasButton}
                 onPress={() => router.push('/(candidato)/candidaturas' as any)}
+                accessibilityRole="button"
               >
                 <Text style={styles.minhasCandidaturasButtonText}>Ver em Minhas Candidaturas</Text>
               </TouchableOpacity>
             </>
           ) : (
-            <TouchableOpacity 
+            <TouchableOpacity
               style={[styles.applyButton, enviando && styles.applyButtonDisabled]}
               onPress={handleCandidatar}
               disabled={enviando}
+              accessibilityRole="button"
+              accessibilityLabel={enviando ? 'Enviando candidatura' : 'Candidatar-me a esta vaga'}
+              accessibilityState={{ disabled: enviando, busy: enviando }}
             >
               {enviando ? (
                 <ActivityIndicator size="small" color="#ffffff" />
@@ -247,25 +281,27 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 12,
+    paddingTop: 8,
+    paddingBottom: 8,
+    flexDirection: 'row',
   },
   backButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
     backgroundColor: '#ffffff',
-    justifyContent: 'center',
-    alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.06,
-    shadowRadius: 3,
+    shadowRadius: 4,
     elevation: 2,
+  },
+  scroll: {
+    flex: 1,
+  },
+  avisoRodape: {
+    marginBottom: 8,
   },
   scrollBody: {
     paddingHorizontal: 20,
-    paddingBottom: 120,
+    paddingBottom: 24,
   },
   tituloVaga: {
     fontSize: 22,
@@ -277,6 +313,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 16,
+    minHeight: ALVO_MINIMO,
   },
   avatarBox: {
     width: 40,
@@ -338,6 +375,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   detalheLabel: {
     fontSize: 13,
@@ -364,19 +403,17 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   footer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
     backgroundColor: '#ffffff',
     paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingVertical: 12,
     borderTopWidth: 1,
     borderTopColor: '#e2e8f0',
   },
   applyButton: {
     backgroundColor: '#0b6643',
-    height: 48,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -388,6 +425,7 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 15,
     fontWeight: '700',
+    textAlign: 'center',
   },
   statusBadgeEnviada: {
     alignSelf: 'flex-start',
@@ -404,7 +442,9 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     backgroundColor: '#fef2f2',
-    height: 48,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
     borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
@@ -414,10 +454,13 @@ const styles = StyleSheet.create({
     color: '#b91c1c',
     fontSize: 15,
     fontWeight: '700',
+    textAlign: 'center',
   },
   minhasCandidaturasButton: {
     backgroundColor: 'transparent',
-    height: 40,
+    minHeight: ALVO_MINIMO,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -425,6 +468,7 @@ const styles = StyleSheet.create({
     color: '#0b6643',
     fontSize: 14,
     fontWeight: '600',
+    textAlign: 'center',
   },
   skeletonTitle: {
     height: 26,
