@@ -20,6 +20,11 @@ const ROTULOS: Record<string, string> = {
   pausada: 'Pausada',
   encerrada: 'Encerrada',
   cancelada: 'Cancelada',
+  enviada: 'Enviada',
+  em_analise: 'Em análise',
+  curriculo_visto: 'Currículo visto',
+  entrevista: 'Entrevista',
+  rejeitada: 'Rejeitada',
 };
 
 /** Valores desconhecidos aparecem como vieram. */

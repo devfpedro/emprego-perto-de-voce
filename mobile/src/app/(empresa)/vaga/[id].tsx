@@ -19,6 +19,7 @@ import Campo from '@/components/Campo';
 import { GrupoChips } from '@/components/Chip';
 import { useFocoNoErro } from '@/hooks/use-foco-erro';
 import { ALVO_MINIMO } from '@/constants/theme';
+import { converterSalario } from '@/utils/salario';
 
 const AREAS = [
   { label: 'Alimentação', value: 'alimentacao' },
@@ -65,28 +66,6 @@ function formatarSalario(valor: number | string) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-}
-
-function converterSalario(valor: string) {
-  if (!valor.trim()) {
-    return null;
-  }
-
-  const valorLimpo = valor.trim();
-
-  let numero: number;
-
-  if (valorLimpo.includes(',')) {
-    numero = Number(
-      valorLimpo.replace(/\./g, '').replace(',', '.')
-    );
-  } else {
-    numero = Number(valorLimpo);
-  }
-
-  return Number.isFinite(numero) && numero > 0
-    ? numero
-    : null;
 }
 
 export default function EditarVagaScreen() {
@@ -152,30 +131,14 @@ export default function EditarVagaScreen() {
       setSalario(formatarSalario(vaga.salario));
       setStatus(vaga.status || 'aberta');
 
-      const bairroEncontrado = locais
-        .flatMap((cidade: any) =>
-          (cidade.bairros || []).map((bairro: any) => ({
-            ...bairro,
-            cidadeId: cidade.id,
-          }))
-        )
-        .find((bairro: any) => bairro.id === vaga.bairroId);
-
-      const cidadeSelecionada =
-        vaga.cidadeId ||
-        bairroEncontrado?.cidadeId ||
-        locais[0]?.id ||
-        null;
-
-      setCidadeId(cidadeSelecionada);
-
-      setBairroId(
-        vaga.bairroId ||
-        locais.find(
-          (cidade: any) => cidade.id === cidadeSelecionada
-        )?.bairros?.[0]?.id ||
-        null
+      // O detalhe devolve o bairro como { id, nome }; a cidade sai das localidades.
+      // Sem correspondência, nada fica marcado e a validação exige a escolha.
+      const cidadeDaVaga = locais.find((cidade: any) =>
+        (cidade.bairros || []).some((bairro: any) => bairro.id === vaga.bairro?.id)
       );
+
+      setCidadeId(cidadeDaVaga?.id ?? null);
+      setBairroId(cidadeDaVaga ? vaga.bairro.id : null);
     } catch (e: any) {
       console.error('Erro ao carregar vaga:', e);
       setErroCarga(
