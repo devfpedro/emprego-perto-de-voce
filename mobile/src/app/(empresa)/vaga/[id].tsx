@@ -158,6 +158,9 @@ export default function EditarVagaScreen() {
   const bairrosDisponiveis = cidadeAtual?.bairros || [];
 
   function escolherCidade(id: number) {
+    // Tocar na cidade já marcada não pode trocar o bairro escolhido.
+    if (id === cidadeId) return;
+
     setCidadeId(id);
     const cidade = localidades.find((c) => c.id === id);
     setBairroId(cidade?.bairros?.[0]?.id ?? null);

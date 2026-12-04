@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify, current_app
 from app.auth import token_requerido
 from app.db import get_db_connection
+from app.utils import iso_utc
 from app.routes.curriculos import gerar_url_download_curriculo
 from app.validators import (
     STATUS_CANDIDATURA_CANCELAVEIS,
@@ -139,7 +140,7 @@ def minhas_candidaturas():
                 "vaga": {"id": reg['vaga_id'], "titulo": reg['titulo']},
                 "empresa": reg['empresa_nome'],
                 "bairro": reg['bairro_nome'],
-                "data": reg['criado_em'].isoformat(),
+                "data": iso_utc(reg['criado_em']),
                 "status": reg['status']
             })
 
@@ -222,7 +223,7 @@ def listar_candidaturas_empresa():
                 "candidatoNome": reg['candidato_nome'],
                 "cargoPretendido": reg['cargo'],
                 "bairro": reg['bairro_nome'],
-                "dataCandidatura": reg['criado_em'].isoformat(),
+                "dataCandidatura": iso_utc(reg['criado_em']),
                 "status": reg['status'],
                 "urlCurriculoPdf": (
                     gerar_url_download_curriculo(reg['id'], usuario['id'])

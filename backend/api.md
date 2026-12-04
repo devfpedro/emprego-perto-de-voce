@@ -7,6 +7,7 @@ Especificação técnica das rotas REST, payloads, validações, respostas e **m
 - **Formato de Dados:** Requisições e respostas usam `application/json`, exceto upload de arquivos (`multipart/form-data`) e downloads binários.
 - **Códigos/Enums:** Valores de enums devem ser enviados e retornados estritamente em **letras minúsculas e sem acentuação**.
 - **Autenticação:** As rotas protegidas exigem o cabeçalho `Authorization: Bearer <TOKEN_JWT>`.
+- **Datas:** ISO 8601 em UTC, com o fuso explícito (`+00:00`). O cliente converte para o horário local.
 - **Erros de Validação (HTTP 400):**
   ```json
   { "erro": "Descrição detalhada da falha." }
@@ -299,7 +300,7 @@ Retorna a candidatura mais recente do candidato para cada vaga. Candidaturas can
         "vaga": { "id": 12, "titulo": "Atendente de Balcão" },
         "empresa": "Padaria Guarabira Ltda",
         "bairro": "Centro",
-        "data": "2026-11-04T10:00:00.000Z",
+        "data": "2026-11-04T10:00:00+00:00",
         "status": "enviada"
       }
     ]
@@ -455,7 +456,7 @@ Atualiza dados ou status de uma vaga (`aberta`, `pausada`, `encerrada`, `cancela
 
 ### `GET /empresa/vagas`
 
-Retorna métricas do painel e as vagas da empresa logada.
+Retorna métricas do painel e as vagas da empresa logada. `salario` é `null` quando a vaga não informa valor.
 
 - **Tela Utilizadora:** `Empresa / Painel` (Aba Vagas)
 - **Headers:** `Authorization: Bearer <TOKEN_JWT>` *(Requer perfil empresa)*
@@ -470,8 +471,13 @@ Retorna métricas do painel e as vagas da empresa logada.
           "id": 12,
           "titulo": "Atendente de Balcão",
           "status": "aberta",
+          "area": "comercio",
+          "contrato": "clt",
+          "regime": "presencial",
+          "turno": "integral",
+          "salario": 1500.00,
           "qtdCandidaturas": 8,
-          "dataCriacao": "2026-11-01T12:00:00.000Z"
+          "dataCriacao": "2026-11-01T12:00:00+00:00"
         }
       ]
     }
@@ -496,7 +502,7 @@ Na lista normal, retorna no máximo uma candidatura ativa por candidato e vaga, 
         "candidatoNome": "Juan Nicolas",
         "cargoPretendido": "Atendente de Balcão",
         "bairro": "Centro",
-        "dataCandidatura": "2026-11-04T10:00:00.000Z",
+        "dataCandidatura": "2026-11-04T10:00:00+00:00",
         "status": "enviada",
         "urlCurriculoPdf": "/curriculos/download/<TOKEN_TEMPORARIO>"
       }

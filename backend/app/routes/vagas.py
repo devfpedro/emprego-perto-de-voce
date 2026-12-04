@@ -1,6 +1,6 @@
 import math
 from flask import Blueprint, request, jsonify
-from app.utils import calcular_haversine, obter_json_objeto
+from app.utils import calcular_haversine, iso_utc, obter_json_objeto
 from app.db import get_db_connection
 from app.auth import token_requerido, token_opcional
 from app.validators import AREAS_VALIDAS, CONTRATOS_VALIDOS, REGIMES_VALIDOS, TURNOS_VALIDOS, STATUS_VAGA_VALIDOS
@@ -318,6 +318,7 @@ def painel_empresa_vagas():
 
                 cur.execute("""
                     SELECT v.id, v.titulo, v.status, v.criado_em,
+                           v.area, v.contrato, v.regime, v.turno, v.salario,
                            (SELECT COUNT(*) FROM candidaturas c WHERE c.vaga_id = v.id) AS qtd_candidaturas
                     FROM vagas v
                     WHERE v.empresa_id = %s
@@ -331,8 +332,13 @@ def painel_empresa_vagas():
                 "id": v['id'],
                 "titulo": v['titulo'],
                 "status": v['status'],
+                "area": v['area'],
+                "contrato": v['contrato'],
+                "regime": v['regime'],
+                "turno": v['turno'],
+                "salario": float(v['salario']) if v['salario'] is not None else None,
                 "qtdCandidaturas": v['qtd_candidaturas'],
-                "dataCriacao": v['criado_em'].isoformat()
+                "dataCriacao": iso_utc(v['criado_em'])
             })
 
         return jsonify({

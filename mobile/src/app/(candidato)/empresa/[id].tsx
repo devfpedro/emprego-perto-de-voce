@@ -16,6 +16,7 @@ import Aviso from '@/components/Aviso';
 import BotaoIcone from '@/components/BotaoIcone';
 import { rotuloDe } from '@/constants/rotulos';
 import { ALVO_MINIMO, Cores, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
+import { formatarMoeda } from '@/utils/salario';
 
 export default function DetalhesVagaScreen() {
   const router = useRouter();
@@ -144,7 +145,7 @@ export default function DetalhesVagaScreen() {
   const candidaturaEnviada = statusCandidatura === 'enviada';
 
   const detalhes = [
-    { rotulo: 'Salário', valor: vaga?.salario ? `R$ ${vaga.salario}` : 'A combinar' },
+    { rotulo: 'Salário', valor: vaga?.salario != null ? formatarMoeda(vaga.salario) : 'A combinar' },
     { rotulo: 'Regime', valor: regime || 'Presencial' },
     { rotulo: 'Turno', valor: turno || 'A combinar' },
     { rotulo: 'Status', valor: rotuloDe(vaga?.status) || 'Aberta' },

@@ -87,15 +87,10 @@ Foram registrados e **não corrigidos**:
 1. A opção "Empresas" dos filtros não faz nada.
 2. Sem resultados no mapa, o cartão de uma vaga fora do filtro continua visível.
 3. Token expirado não desloga; as telas ficam sem dados.
-4. Datas podem sair um dia à frente à noite (o banco grava em UTC).
-5. Candidatura rejeitada ainda oferece "Cancelar".
-6. Candidaturas canceladas somem da lista, então o selo "Cancelada" nunca aparece.
-7. O detalhe da vaga mostra "Enviada" qualquer que seja o status da candidatura.
-8. A lista de vagas da empresa mostra "A combinar" em vagas que têm salário.
-9. Falta o botão do status "Visto" na tela de candidatos.
-10. `painel.tsx` não é usado e chama uma rota com nome diferente das demais.
-11. O mapa oferece só 3 das 5 áreas como categoria rápida.
-12. Ao publicar vaga, salário sem centavos é dividido por 100 ("1500" vira 15). Digite "1500,00". A tela de edição converte de outra forma.
+4. Candidatura rejeitada ainda oferece "Cancelar".
+5. Candidaturas canceladas somem da lista, então o selo "Cancelada" nunca aparece.
+6. `painel.tsx` não é usado e chama uma rota com nome diferente das demais.
+7. O mapa oferece só 3 das 5 áreas como categoria rápida.
 
 Da lista original da auditoria, três itens foram resolvidos neste trabalho: o contador fixo dos filtros, a abertura dos filtros diferente do estado do mapa e o botão da empresa que abria outra vaga.
 
