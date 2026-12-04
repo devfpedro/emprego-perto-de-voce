@@ -16,6 +16,7 @@ import { ApiService } from '../../../service/api';
 import Aviso from '@/components/Aviso';
 import { rotuloDe } from '@/constants/rotulos';
 import { ALVO_MINIMO, Cores } from '@/constants/theme';
+import { formatarMoeda } from '@/utils/salario';
 
 export default function VagasScreen() {
   const router = useRouter();
@@ -206,7 +207,7 @@ export default function VagasScreen() {
             const meta = [
               rotuloDe(vaga.contrato),
               rotuloDe(vaga.turno),
-              vaga.salario ? `R$ ${vaga.salario}` : 'A combinar',
+              vaga.salario != null ? formatarMoeda(vaga.salario) : 'A combinar',
             ].filter(Boolean);
 
             return (

@@ -1,4 +1,5 @@
 import math
+from datetime import timezone
 from flask import request
 from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
@@ -17,6 +18,13 @@ def calcular_haversine(lat1, lon1, lat2, lon2):
 
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     return round(R * c, 2)
+
+
+def iso_utc(data):
+    """ISO 8601 com fuso. O banco grava TIMESTAMP sem fuso, sempre em UTC."""
+    if data.tzinfo is None:
+        data = data.replace(tzinfo=timezone.utc)
+    return data.isoformat()
 
 
 def obter_json_objeto():

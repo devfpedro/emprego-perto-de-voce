@@ -19,6 +19,7 @@ import Campo from '@/components/Campo';
 import { GrupoChips } from '@/components/Chip';
 import { useFocoNoErro } from '@/hooks/use-foco-erro';
 import { ALVO_MINIMO } from '@/constants/theme';
+import { converterSalario } from '@/utils/salario';
 
 const AREAS = [
   { label: 'Alimentação', value: 'alimentacao' },
@@ -98,6 +99,9 @@ export default function PublicarVagaScreen() {
   const bairrosDisponiveis = cidadeAtual?.bairros || [];
 
   function escolherCidade(id: number) {
+    // Tocar na cidade já marcada não pode trocar o bairro escolhido.
+    if (id === cidadeId) return;
+
     setCidadeId(id);
     const cidade = localidades.find((c) => c.id === id);
     setBairroId(cidade?.bairros?.[0]?.id ?? null);
@@ -151,6 +155,11 @@ export default function PublicarVagaScreen() {
       return;
     }
 
+    if (salario.trim() && converterSalario(salario) === null) {
+      falhar('salario', 'Informe um salário válido, maior que zero.');
+      return;
+    }
+
     try {
       setLoadingEnvio(true);
 
@@ -163,9 +172,7 @@ export default function PublicarVagaScreen() {
         regime: regime.toLowerCase(),
         turno: turno.toLowerCase(),
         bairroId,
-        salario: salario.trim()
-          ? Number(salario.replace(/\D/g, '')) / 100
-          : null,
+        salario: converterSalario(salario),
       };
 
       console.log('Payload da vaga:', payload);
@@ -280,13 +287,20 @@ export default function PublicarVagaScreen() {
             />
           </View>
 
-          <Campo
-            rotulo="Salário (R$, opcional)"
-            placeholder="Ex.: 1500,00"
-            value={salario}
-            onChangeText={setSalario}
-            keyboardType="numeric"
-          />
+          <View onLayout={medir('salario')}>
+            <Campo
+              ref={registrar('salario')}
+              rotulo="Salário (R$, opcional)"
+              erro={erroDe('salario')}
+              placeholder="Ex.: 1500,00"
+              value={salario}
+              onChangeText={(valor) => {
+                setSalario(valor);
+                limparErro('salario');
+              }}
+              keyboardType="numeric"
+            />
+          </View>
 
           <Aviso mensagem={erro} />
 

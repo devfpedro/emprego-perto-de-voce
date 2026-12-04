@@ -18,6 +18,7 @@ import { ALVO_MINIMO, Cores, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
 const OPCOES_STATUS = [
   { label: 'Enviada', val: 'enviada' },
   { label: 'Em análise', val: 'em_analise' },
+  { label: 'Currículo visto', val: 'curriculo_visto' },
   { label: 'Entrevista', val: 'entrevista' },
   { label: 'Rejeitada', val: 'rejeitada' },
 ];
@@ -228,6 +229,7 @@ export default function EmpresaCandidatosScreen() {
     { label: 'Todos', value: 'todos' },
     { label: 'Enviada', value: 'enviada' },
     { label: 'Em análise', value: 'em_analise' },
+    { label: 'Currículo visto', value: 'curriculo_visto' },
     { label: 'Entrevista', value: 'entrevista' },
     { label: 'Rejeitadas', value: 'rejeitada' },
   ];

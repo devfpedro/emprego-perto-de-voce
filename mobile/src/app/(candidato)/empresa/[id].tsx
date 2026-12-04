@@ -15,7 +15,8 @@ import { ApiError, ApiService } from '../../../service/api';
 import Aviso from '@/components/Aviso';
 import BotaoIcone from '@/components/BotaoIcone';
 import { rotuloDe } from '@/constants/rotulos';
-import { ALVO_MINIMO, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
+import { ALVO_MINIMO, Cores, ESCALA_MAXIMA_FIXOS } from '@/constants/theme';
+import { formatarMoeda } from '@/utils/salario';
 
 export default function DetalhesVagaScreen() {
   const router = useRouter();
@@ -140,9 +141,11 @@ export default function DetalhesVagaScreen() {
   const contrato = rotuloDe(vaga?.contrato || vaga?.tipo_contrato);
   const regime = rotuloDe(vaga?.regime);
   const turno = rotuloDe(vaga?.turno);
+  const statusCandidatura = vaga?.minhaCandidatura?.status || 'enviada';
+  const candidaturaEnviada = statusCandidatura === 'enviada';
 
   const detalhes = [
-    { rotulo: 'Salário', valor: vaga?.salario ? `R$ ${vaga.salario}` : 'A combinar' },
+    { rotulo: 'Salário', valor: vaga?.salario != null ? formatarMoeda(vaga.salario) : 'A combinar' },
     { rotulo: 'Regime', valor: regime || 'Presencial' },
     { rotulo: 'Turno', valor: turno || 'A combinar' },
     { rotulo: 'Status', valor: rotuloDe(vaga?.status) || 'Aberta' },
@@ -228,8 +231,10 @@ export default function DetalhesVagaScreen() {
           <Aviso mensagem={erroEnvio} style={styles.avisoRodape} />
           {candidatado ? (
             <>
-              <View style={styles.statusBadgeEnviada}>
-                <Text style={styles.statusBadgeText}>Enviada</Text>
+              <View style={[styles.statusBadgeEnviada, !candidaturaEnviada && styles.statusBadgeNeutro]}>
+                <Text style={[styles.statusBadgeText, !candidaturaEnviada && styles.statusBadgeTextNeutro]}>
+                  {rotuloDe(statusCandidatura)}
+                </Text>
               </View>
               <TouchableOpacity
                 style={styles.cancelButton}
@@ -437,6 +442,12 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: '#0b6643',
+  },
+  statusBadgeNeutro: {
+    backgroundColor: '#f1f5f9',
+  },
+  statusBadgeTextNeutro: {
+    color: Cores.textoSecundario,
   },
   cancelButton: {
     backgroundColor: '#fef2f2',
