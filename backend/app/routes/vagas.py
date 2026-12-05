@@ -264,6 +264,7 @@ def atualizar_vaga(vaga_id):
     regime = str(data.get('regime', '')).lower()
     turno = str(data.get('turno', '')).lower()
     bairro_id = data.get('bairroId')
+    salario_enviado = 'salario' in data
     salario = data.get('salario')
     status = str(data.get('status', '')).lower()
 
@@ -290,22 +291,31 @@ def atualizar_vaga(vaga_id):
     salario_float = None
     if salario is not None:
         try:
+            if isinstance(salario, bool):
+                raise TypeError
             salario_float = float(salario)
-            if not math.isfinite(salario_float) or salario_float <= 0:
+            # A coluna é NUMERIC(10, 2): abaixo de um centavo vira zero no banco.
+            if not math.isfinite(salario_float) or salario_float < 0.01:
                 return jsonify({'erro': 'O salário deve ser maior que zero ou nulo.'}), 400
-        except (ValueError, TypeError):
+            if salario_float > SALARIO_MAXIMO:
+                return jsonify({'erro': 'O salário informado é maior que o permitido.'}), 400
+        except (ValueError, TypeError, OverflowError):
             return jsonify({'erro': 'O salário deve ser um valor numérico válido.'}), 400
 
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT empresa_id FROM vagas WHERE id = %s;", (vaga_id,))
+                cur.execute("SELECT empresa_id, salario FROM vagas WHERE id = %s FOR UPDATE;", (vaga_id,))
                 vaga = cur.fetchone()
                 
                 if not vaga:
                     return jsonify({"erro": "Vaga não encontrada."}), 404
                 if vaga['empresa_id'] != usuario['id']:
                     return jsonify({'erro': 'Sua empresa não tem permissão para alterar esta vaga.'}), 403
+
+                # Campo omitido mantém o valor gravado; null remove o salário.
+                if not salario_enviado:
+                    salario_float = vaga['salario']
 
                 cur.execute("""
                     UPDATE vagas 
