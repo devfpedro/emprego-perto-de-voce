@@ -2,10 +2,16 @@ import os
 from flask import Flask
 from flask_cors import CORS
 from werkzeug.exceptions import RequestEntityTooLarge
+from app.limite_login import LimiteLogin
+
+# Usadas quando CORS_ORIGINS não é definida: o app na web em desenvolvimento.
+ORIGENS_DESENVOLVIMENTO = 'http://localhost:8081,http://127.0.0.1:8081,http://localhost:19006'
 
 def create_app():
     app = Flask(__name__)
-    CORS(app)
+    origens = os.environ.get('CORS_ORIGINS') or ORIGENS_DESENVOLVIMENTO
+    CORS(app, origins=[origem.strip() for origem in origens.split(',') if origem.strip()])
+    app.extensions['limite_login'] = LimiteLogin()
     app.config['MAX_CONTENT_LENGTH'] = 5 * 1024 * 1024 + 64 * 1024
     app.config['CURRICULOS_UPLOAD_DIR'] = os.path.abspath(
         os.path.join(app.root_path, '..', 'uploads')
