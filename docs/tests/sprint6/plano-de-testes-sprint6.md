@@ -23,7 +23,7 @@ Verificar se a API e o fluxo principal do aplicativo funcionam conforme o contra
 |---|---|
 | API | Flask em `http://127.0.0.1:8000` (em Windows, `localhost` resolve primeiro para IPv6 e a API escuta só IPv4, D25) |
 | Banco | PostgreSQL 17 + PostGIS 3.5 (Docker, porta 5433), populado por `seed.sql` |
-| Execução das requisições | Scripts em Python (`requests`); coleção Postman em [`postman/`](postman/) para repetir os principais casos (a coleção `backend/postman-test`, do Insomnia, é a base da Sprint 5) |
+| Execução das requisições | Scripts em Python (`requests`); coleção Postman em [`postman/`](postman/) para repetir os principais casos (a coleção `backend/postman-test.har`, do Insomnia, é a base da Sprint 5) |
 | Banco (consultas) | `docker exec ... psql` e `psycopg` |
 | App | Expo Go em celular Android (USB, `adb reverse`) |
 | Contas | 14 contas do seed (8 candidatos, 6 empresas), senha `Teste@1234` |
