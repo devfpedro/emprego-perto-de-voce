@@ -13,6 +13,8 @@ STATUS_CANDIDATURA_VALIDOS = STATUS_CANDIDATURA_CANCELAVEIS | {
     'encerrada', 'rejeitada', 'cancelada'
 }
 STATUS_CANDIDATURA_EMPRESA_VALIDOS = STATUS_CANDIDATURA_VALIDOS - {'cancelada'}
+# A empresa não pode mais mudar o status de uma candidatura que chegou a um destes.
+STATUS_CANDIDATURA_FINAIS = {'encerrada', 'rejeitada', 'cancelada'}
 
 def validar_email(email):
     pattern = r'^[^\s@]+@[^\s@]+\.[^\s@]+$'

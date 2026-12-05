@@ -6,9 +6,18 @@ from app.routes.curriculos import gerar_url_download_curriculo
 from app.validators import (
     STATUS_CANDIDATURA_CANCELAVEIS,
     STATUS_CANDIDATURA_EMPRESA_VALIDOS,
+    STATUS_CANDIDATURA_FINAIS,
 )
 
 candidaturas_bp = Blueprint('candidaturas', __name__)
+
+ERRO_JA_CANDIDATADO = 'Você já se candidatou a esta vaga.'
+ERRO_VAGA_INDISPONIVEL = 'Esta vaga não está aberta para candidaturas.'
+ERROS_STATUS_FINAL = {
+    'cancelada': 'Esta candidatura foi cancelada pelo candidato e não pode ser reaberta.',
+    'rejeitada': 'Esta candidatura foi rejeitada e não pode mudar de status.',
+    'encerrada': 'Esta candidatura foi encerrada e não pode mudar de status.',
+}
 
 @candidaturas_bp.route('/vagas/<int:vaga_id>/candidaturas', methods=['POST'])
 @token_requerido
@@ -26,7 +35,7 @@ def candidatar(vaga_id):
                 if not vaga:
                     return jsonify({'erro': 'Vaga não encontrada.'}), 404
                 if vaga['status'] != 'aberta':
-                    return jsonify({'erro': 'Você já se candidatou a esta vaga ou a vaga não está aberta.'}), 409
+                    return jsonify({'erro': ERRO_VAGA_INDISPONIVEL}), 409
 
                 cur.execute("""
                     SELECT id
@@ -38,7 +47,7 @@ def candidatar(vaga_id):
                 """, (vaga_id, usuario['id']))
                 candidatura_existente = cur.fetchone()
                 if candidatura_existente:
-                    return jsonify({'erro': 'Você já se candidatou a esta vaga.'}), 409
+                    return jsonify({'erro': ERRO_JA_CANDIDATADO}), 409
 
                 cur.execute("""
                     INSERT INTO candidaturas (vaga_id, candidato_id, status)
@@ -55,7 +64,7 @@ def candidatar(vaga_id):
         }), 201
     except Exception as e:
         if 'uq_candidaturas_vaga_candidato' in str(e):
-            return jsonify({'erro': 'Você já se candidatou a esta vaga ou a vaga não está aberta.'}), 409
+            return jsonify({'erro': ERRO_JA_CANDIDATADO}), 409
         return jsonify({'erro': 'Erro interno ao registrar candidatura.'}), 500
 
 
@@ -270,8 +279,10 @@ def alterar_status_candidatura(candidatura_id):
                     return jsonify({'erro': 'Candidatura não encontrada.'}), 404
                 if vinculo['empresa_id'] != usuario['id']:
                     return jsonify({'erro': 'Sua empresa não possui permissão para alterar esta candidatura.'}), 403
-                if vinculo['status'] == 'cancelada':
-                    return jsonify({'erro': 'Esta candidatura foi cancelada pelo candidato e não pode ser reaberta.'}), 409
+                status_atual = vinculo['status']
+                # Repetir o status final atual é aceito; sair dele, não.
+                if status_atual in STATUS_CANDIDATURA_FINAIS and novo_status != status_atual:
+                    return jsonify({'erro': ERROS_STATUS_FINAL[status_atual]}), 409
 
                 cur.execute("""
                     UPDATE candidaturas 
