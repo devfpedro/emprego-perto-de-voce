@@ -7,6 +7,19 @@ from app.validators import AREAS_VALIDAS, CONTRATOS_VALIDOS, REGIMES_VALIDOS, TU
 
 vagas_bp = Blueprint('vagas', __name__)
 
+SALARIO_MAXIMO = 99_999_999.99
+
+
+def _ler_numero_finito(nome):
+    """Parâmetro numérico opcional da URL; ValueError se não for um número finito."""
+    valor = request.args.get(nome)
+    if valor is None:
+        return None
+    numero = float(valor)
+    if not math.isfinite(numero):
+        raise ValueError(nome)
+    return numero
+
 @vagas_bp.route('/vagas', methods=['GET'])
 @token_opcional
 def listar_vagas():
@@ -25,10 +38,19 @@ def listar_vagas():
             return jsonify({'erro': 'O parâmetro bairroId deve ser um número inteiro.'}), 400
 
     try:
-        lat = request.args.get('lat', type=float)
-        lng = request.args.get('lng', type=float)
-        raio_km = request.args.get('raioKm', default=10, type=float)
-    except (ValueError, TypeError):
+        lat = _ler_numero_finito('lat')
+        lng = _ler_numero_finito('lng')
+        raio_km = _ler_numero_finito('raioKm')
+    except ValueError:
+        return jsonify({'erro': 'Parâmetros de geolocalização ou raio inválidos.'}), 400
+
+    if raio_km is None:
+        raio_km = 10.0
+    if (
+        (lat is not None and not -90 <= lat <= 90)
+        or (lng is not None and not -180 <= lng <= 180)
+        or raio_km <= 0
+    ):
         return jsonify({'erro': 'Parâmetros de geolocalização ou raio inválidos.'}), 400
 
     try:
@@ -96,6 +118,9 @@ def listar_vagas():
                             },
                 "distanciaKm": dist
             })
+
+        if lat is not None and lng is not None and not resultado:
+            return jsonify({'erro': 'Nenhuma vaga encontrada nas proximidades.'}), 404
 
         return jsonify({"total": len(resultado), "itens": resultado}), 200
     except Exception:
@@ -239,6 +264,7 @@ def atualizar_vaga(vaga_id):
     regime = str(data.get('regime', '')).lower()
     turno = str(data.get('turno', '')).lower()
     bairro_id = data.get('bairroId')
+    salario_enviado = 'salario' in data
     salario = data.get('salario')
     status = str(data.get('status', '')).lower()
 
@@ -265,22 +291,31 @@ def atualizar_vaga(vaga_id):
     salario_float = None
     if salario is not None:
         try:
+            if isinstance(salario, bool):
+                raise TypeError
             salario_float = float(salario)
-            if not math.isfinite(salario_float) or salario_float <= 0:
+            # A coluna é NUMERIC(10, 2): abaixo de um centavo vira zero no banco.
+            if not math.isfinite(salario_float) or salario_float < 0.01:
                 return jsonify({'erro': 'O salário deve ser maior que zero ou nulo.'}), 400
-        except (ValueError, TypeError):
+            if salario_float > SALARIO_MAXIMO:
+                return jsonify({'erro': 'O salário informado é maior que o permitido.'}), 400
+        except (ValueError, TypeError, OverflowError):
             return jsonify({'erro': 'O salário deve ser um valor numérico válido.'}), 400
 
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT empresa_id FROM vagas WHERE id = %s;", (vaga_id,))
+                cur.execute("SELECT empresa_id, salario FROM vagas WHERE id = %s FOR UPDATE;", (vaga_id,))
                 vaga = cur.fetchone()
                 
                 if not vaga:
                     return jsonify({"erro": "Vaga não encontrada."}), 404
                 if vaga['empresa_id'] != usuario['id']:
                     return jsonify({'erro': 'Sua empresa não tem permissão para alterar esta vaga.'}), 403
+
+                # Campo omitido mantém o valor gravado; null remove o salário.
+                if not salario_enviado:
+                    salario_float = vaga['salario']
 
                 cur.execute("""
                     UPDATE vagas 

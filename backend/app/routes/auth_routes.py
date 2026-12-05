@@ -1,7 +1,7 @@
 
 import re
 from app.utils import obter_json_objeto
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, current_app
 from psycopg.errors import UniqueViolation
 from werkzeug.security import generate_password_hash, check_password_hash
 from app.validators import (
@@ -16,6 +16,9 @@ from app.auth import gerar_token, token_requerido
 from app.db import get_db_connection
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
+
+# Comparado quando o e-mail não existe, para a resposta levar o mesmo tempo.
+HASH_INEXISTENTE = generate_password_hash('senha-de-conta-inexistente')
 
 
 @auth_bp.route('/cadastro', methods=['POST'])
@@ -175,6 +178,13 @@ def login():
     if not validar_email(email) or not isinstance(senha, str) or not senha:
         return jsonify({'erro': 'E-mail ou senha inválidos.'}), 401
 
+    limite = current_app.extensions['limite_login']
+    chave = (email, request.remote_addr)
+    espera = limite.registrar(chave)
+    if espera is not None:
+        resposta = jsonify({'erro': 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.'})
+        return resposta, 429, {'Retry-After': str(espera)}
+
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
@@ -185,7 +195,9 @@ def login():
                 """, (email,))
                 usuario = cur.fetchone()
 
-                if not usuario or not check_password_hash(usuario['senha_hash'], senha):
+                hash_senha = usuario['senha_hash'] if usuario else HASH_INEXISTENTE
+                senha_confere = check_password_hash(hash_senha, senha)
+                if not usuario or not senha_confere:
                     return jsonify({'erro': 'E-mail ou senha inválidos.'}), 401
 
                 nome_usuario = ""
@@ -201,6 +213,7 @@ def login():
                     if res:
                         nome_usuario = res['nome']
 
+        limite.limpar(chave)
         token = gerar_token(usuario_id=usuario['id'], perfil=usuario['perfil'])
 
         return jsonify({
@@ -214,6 +227,7 @@ def login():
         }), 200
 
     except Exception:
+        limite.desfazer(chave)
         return jsonify({'erro': 'Erro interno ao realizar login.'}), 500
 
 

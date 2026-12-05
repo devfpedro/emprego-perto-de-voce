@@ -41,7 +41,7 @@ emprego-perto-de-voce/
 | Documento | Conteúdo |
 |---|---|
 | [`backend/api.md`](backend/api.md) | Contrato da API: rotas, payloads, validações e telas que usam cada rota |
-| [`backend/postman-test`](backend/postman-test) | Exportação das requisições de teste da API (Insomnia) |
+| [`backend/postman-test.har`](backend/postman-test.har) | Exportação das requisições de teste da API (Insomnia) |
 | [`database/README.md`](database/README.md) | Configuração do banco, contas de teste, reinício e backup |
 | [`database/DER.md`](database/DER.md) | Diagrama entidade-relacionamento |
 | [Documentação de Telas e Fluxos](mobile/docs/telas-e-fluxos/Documenta%C3%A7%C3%A3o%20de%20Telas%20e%20Fluxos.md) | Campos, validações e estados de cada tela do aplicativo |
@@ -273,7 +273,7 @@ Foram realizados testes utilizando requisições HTTP, consultas SQL e verifica�
 
 ### Testes da API
 
-As requisições de teste estão na coleção [`backend/postman-test`](backend/postman-test), exportada do Insomnia.
+As requisições de teste estão na coleção [`backend/postman-test.har`](backend/postman-test.har), exportada do Insomnia.
 
 Foram verificadas operações como:
 

@@ -7,6 +7,7 @@ Especificação técnica das rotas REST, payloads, validações, respostas e **m
 - **Formato de Dados:** Requisições e respostas usam `application/json`, exceto upload de arquivos (`multipart/form-data`) e downloads binários.
 - **Códigos/Enums:** Valores de enums devem ser enviados e retornados estritamente em **letras minúsculas e sem acentuação**.
 - **Autenticação:** As rotas protegidas exigem o cabeçalho `Authorization: Bearer <TOKEN_JWT>`.
+- **CORS:** só as origens listadas na variável de ambiente `CORS_ORIGINS` (separadas por vírgula) recebem permissão no navegador. Sem a variável, valem as de desenvolvimento: `http://localhost:8081`, `http://127.0.0.1:8081` e `http://localhost:19006`. O app no celular não envia `Origin` e não é afetado.
 - **Datas:** ISO 8601 em UTC, com o fuso explícito (`+00:00`). O cliente converte para o horário local.
 - **Erros de Validação (HTTP 400):**
   ```json
@@ -134,6 +135,10 @@ Autentica o usuário e retorna o token JWT.
     }
     ```
   - `401 Unauthorized`: `{ "erro": "E-mail ou senha inválidos." }`
+  - `429 Too Many Requests`: `{ "erro": "Muitas tentativas de login. Aguarde alguns minutos e tente novamente." }`
+
+- **Limite de tentativas:** após 5 falhas em 5 minutos para o mesmo e-mail e endereço IP, novas tentativas recebem `429`, mesmo com a senha correta, até a falha mais antiga completar 5 minutos. O cabeçalho `Retry-After` informa a espera em segundos. Um login bem-sucedido zera a contagem. A contagem fica em memória e é perdida ao reiniciar o servidor.
+- E-mail inexistente e senha errada têm a mesma resposta e tempo de processamento equivalente.
 
 ---
 
@@ -217,6 +222,7 @@ Lista vagas ativas (`aberta`) com cálculo de distância por Haversine.
 
 - **Tela Utilizadora:** `Candidato / MapaInicial` e `Candidato / ModalFiltros`
 - **Query Params:** `q`, `area`, `contrato`, `bairroId`, `lat`, `lng`, `raioKm`
+- **Localização:** `lat` vai de -90 a 90, `lng` de -180 a 180 e `raioKm` deve ser maior que zero (padrão: 10). Use ponto como separador decimal. Sem `lat` e `lng`, a busca de um candidato autenticado usa as coordenadas do bairro cadastrado.
 - **Respostas:**
   - `200 OK`:
     ```json
@@ -240,6 +246,9 @@ Lista vagas ativas (`aberta`) com cálculo de distância por Haversine.
       ]
     }
     ```
+    Sem coordenadas (nem informadas, nem do candidato), uma busca sem resultados responde `200` com `{ "total": 0, "itens": [] }`.
+  - `400 Bad Request`: `{ "erro": "Parâmetros de geolocalização ou raio inválidos." }` ou `{ "erro": "O parâmetro bairroId deve ser um número inteiro." }`
+  - `404 Not Found`: busca por proximidade sem nenhuma vaga dentro do raio que atenda aos filtros. `{ "erro": "Nenhuma vaga encontrada nas proximidades." }` O app trata esta resposta como lista vazia.
 
 ---
 
@@ -281,7 +290,10 @@ Inscreve o candidato logado na vaga.
 - **Respostas:**
   - `201 Created`: `{ "id": 99, "vagaId": 12, "status": "enviada" }`
   - `403 Forbidden`: `{ "erro": "Apenas candidatos podem se candidatar a vagas." }`
-  - `409 Conflict`: `{ "erro": "Você já se candidatou a esta vaga ou a vaga não está aberta." }`
+  - `404 Not Found`: `{ "erro": "Vaga não encontrada." }`
+  - `409 Conflict`:
+    - vaga pausada, encerrada ou cancelada: `{ "erro": "Esta vaga não está aberta para candidaturas." }`
+    - já existe candidatura não cancelada para a vaga: `{ "erro": "Você já se candidatou a esta vaga." }`
 
 ---
 
@@ -448,9 +460,16 @@ Atualiza dados ou status de uma vaga (`aberta`, `pausada`, `encerrada`, `cancela
   }
   ```
 
+- **Atualização:** a rota continua sendo `PUT` (não há `PATCH`) e os demais campos do exemplo são obrigatórios; `cidadeId` é ignorado. A exceção é o `salario`:
+  - omitido: o valor gravado é mantido;
+  - `null`: o salário é removido;
+  - número entre `0.01` e `99999999.99`: o salário é substituído.
+
 - **Respostas:**
   - `200 OK`: `{ "mensagem": "Vaga atualizada com sucesso." }`
+  - `400 Bad Request` (salário): `{ "erro": "O salário deve ser maior que zero ou nulo." }`, `{ "erro": "O salário informado é maior que o permitido." }` ou `{ "erro": "O salário deve ser um valor numérico válido." }`
   - `403 Forbidden`: `{ "erro": "Sua empresa não tem permissão para alterar esta vaga." }`
+  - `404 Not Found`: `{ "erro": "Vaga não encontrada." }`
 
 ---
 
@@ -537,7 +556,21 @@ Altera o status da candidatura no processo seletivo.
   }
   ```
 
+- **Regras de transição:**
+
+  | Status atual | A empresa pode mudar para |
+  | --- | --- |
+  | `enviada`, `em_analise`, `curriculo_visto`, `entrevista` | qualquer um destes, `rejeitada` ou `encerrada` |
+  | `rejeitada`, `encerrada`, `cancelada` (finais) | nenhum outro status |
+
+  Repetir o status atual de uma candidatura `rejeitada` ou `encerrada` responde `200`. A empresa não pode definir `cancelada`: o cancelamento é do candidato, que ainda pode cancelar uma candidatura `rejeitada` e se candidatar novamente (isso cria um novo registro).
+
 - **Respostas:**
   - `200 OK`: `{ "mensagem": "Status da candidatura atualizado." }`
-  - `403 Forbidden`: `{ "erro": "Sua empresa não possui permissão para alterar esta candidatura." }`
   - `400 Bad Request`: `{ "erro": "Status inválido fornecido." }`
+  - `403 Forbidden`: `{ "erro": "Sua empresa não possui permissão para alterar esta candidatura." }`
+  - `404 Not Found`: `{ "erro": "Candidatura não encontrada." }`
+  - `409 Conflict`:
+    - `{ "erro": "Esta candidatura foi rejeitada e não pode mudar de status." }`
+    - `{ "erro": "Esta candidatura foi encerrada e não pode mudar de status." }`
+    - `{ "erro": "Esta candidatura foi cancelada pelo candidato e não pode ser reaberta." }`
