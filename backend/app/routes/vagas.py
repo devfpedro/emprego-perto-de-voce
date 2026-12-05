@@ -7,6 +7,19 @@ from app.validators import AREAS_VALIDAS, CONTRATOS_VALIDOS, REGIMES_VALIDOS, TU
 
 vagas_bp = Blueprint('vagas', __name__)
 
+SALARIO_MAXIMO = 99_999_999.99
+
+
+def _ler_numero_finito(nome):
+    """Parâmetro numérico opcional da URL; ValueError se não for um número finito."""
+    valor = request.args.get(nome)
+    if valor is None:
+        return None
+    numero = float(valor)
+    if not math.isfinite(numero):
+        raise ValueError(nome)
+    return numero
+
 @vagas_bp.route('/vagas', methods=['GET'])
 @token_opcional
 def listar_vagas():
@@ -25,10 +38,19 @@ def listar_vagas():
             return jsonify({'erro': 'O parâmetro bairroId deve ser um número inteiro.'}), 400
 
     try:
-        lat = request.args.get('lat', type=float)
-        lng = request.args.get('lng', type=float)
-        raio_km = request.args.get('raioKm', default=10, type=float)
-    except (ValueError, TypeError):
+        lat = _ler_numero_finito('lat')
+        lng = _ler_numero_finito('lng')
+        raio_km = _ler_numero_finito('raioKm')
+    except ValueError:
+        return jsonify({'erro': 'Parâmetros de geolocalização ou raio inválidos.'}), 400
+
+    if raio_km is None:
+        raio_km = 10.0
+    if (
+        (lat is not None and not -90 <= lat <= 90)
+        or (lng is not None and not -180 <= lng <= 180)
+        or raio_km <= 0
+    ):
         return jsonify({'erro': 'Parâmetros de geolocalização ou raio inválidos.'}), 400
 
     try:
@@ -96,6 +118,9 @@ def listar_vagas():
                             },
                 "distanciaKm": dist
             })
+
+        if lat is not None and lng is not None and not resultado:
+            return jsonify({'erro': 'Nenhuma vaga encontrada nas proximidades.'}), 404
 
         return jsonify({"total": len(resultado), "itens": resultado}), 200
     except Exception:

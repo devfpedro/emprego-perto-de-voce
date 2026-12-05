@@ -18,7 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import MapView, { Marker, Region } from 'react-native-maps';
 import * as Location from 'expo-location';
 import ModalFiltros, { FiltrosRascunho } from '../../../components/ModalFiltros';
-import { ApiService } from '../../../service/api';
+import { ApiError, ApiService } from '../../../service/api';
 import Aviso from '@/components/Aviso';
 import BotaoIcone from '@/components/BotaoIcone';
 import Chip from '@/components/Chip';
@@ -102,7 +102,15 @@ async function buscarVagas(distancia: number, coordenadas: Coordenadas | null): 
     parametros.push(`lng=${encodeURIComponent(String(coordenadas.longitude))}`);
   }
 
-  const response = await ApiService.get(`/vagas?${parametros.join('&')}`);
+  let response;
+
+  try {
+    response = await ApiService.get(`/vagas?${parametros.join('&')}`);
+  } catch (error) {
+    // A API responde 404 quando não há vagas próximas: é lista vazia, não falha.
+    if (error instanceof ApiError && error.status === 404) return [];
+    throw error;
+  }
 
   const itens = Array.isArray(response.data?.itens)
     ? response.data.itens
